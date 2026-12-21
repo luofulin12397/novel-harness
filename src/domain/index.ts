@@ -10,3 +10,4 @@ export * from './foreshadow.js';
 export * from './staging.js';
 export * from './context-pack.js';
 export * from './lint.js';
+export * from './impact.js';

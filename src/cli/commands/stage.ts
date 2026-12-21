@@ -92,7 +92,10 @@ export function registerStageCommand(program: Command, io: CliIo): void {
           `Gate status: ${res.status}`,
           `Delta hash: ${res.committedDeltaHash}`,
           ...(res.staleImpacted.length > 0
-            ? [`Stale impacted chapters: ${res.staleImpacted.join(', ')}`]
+            ? [
+                `Stale impacted chapters: ${res.staleImpacted.join(', ')}`,
+                ...res.staleConflicts.map((item) => `  - ${item.chapterId}: ${item.conflict.summary}`),
+              ]
             : []),
         ].join('\n'),
       );
