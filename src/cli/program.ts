@@ -1,8 +1,10 @@
 import { Command } from 'commander';
 import { EXIT_OK, type ExitCode } from '../errors.js';
+import { registerContextCommand } from './commands/context.js';
 import { registerForeshadowCommand } from './commands/foreshadow.js';
 import { registerGateCommand } from './commands/gate.js';
 import { registerInitCommand } from './commands/init.js';
+import { registerLintCommand } from './commands/lint.js';
 import { registerOutlineCommand } from './commands/outline.js';
 import { registerSearchCommand } from './commands/search.js';
 import { registerStageCommand } from './commands/stage.js';
@@ -36,6 +38,8 @@ export function createProgram(io: CliIo = defaultCliIo): Command {
   registerSearchCommand(program, io);
   registerStageCommand(program, io);
   registerForeshadowCommand(program, io);
+  registerContextCommand(program, io);
+  registerLintCommand(program, io);
 
   return program;
 }

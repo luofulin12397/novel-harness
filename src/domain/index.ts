@@ -8,3 +8,5 @@ export * from './search.js';
 export * from './continuity.js';
 export * from './foreshadow.js';
 export * from './staging.js';
+export * from './context-pack.js';
+export * from './lint.js';
