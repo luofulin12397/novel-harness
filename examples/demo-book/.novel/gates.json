@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "gates": {
+    "book": {
+      "targetId": "book",
+      "targetType": "book",
+      "status": "draft",
+      "retryCount": 0,
+      "sourceHashes": {
+        "outline/book.md": "d3673a28b32f519b5182e8082540655d0de39d4c78e146813353c514745b5da5"
+      },
+      "updatedAt": "2026-12-21T12:12:07.569Z"
+    }
+  }
+}

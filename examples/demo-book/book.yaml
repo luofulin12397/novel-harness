@@ -1,0 +1,13 @@
+schemaVersion: 1
+id: the-brass-bell-of-pier-nine
+title: The Brass Bell of Pier Nine
+profile: profile/default.yaml
+gates:
+  bookOutline: manual
+  partOutline: manual
+  eventOutline: manual
+  chapterDraft: manual
+  maxCriticRetries: 2
+contextBudget:
+  defaultTokens: 12000
+createdAt: 2026-12-21T12:12:07.569Z
