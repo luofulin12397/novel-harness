@@ -39,6 +39,11 @@ import {
   materializeContinuityState,
   writeMaterializedSnapshot,
 } from './continuity.js';
+import {
+  applyChapterForeshadowCommit,
+  planChapterForeshadowCommit,
+  type PlannedForeshadowCommit,
+} from './foreshadow.js';
 
 export interface EvidenceQuoteError {
   code: 'EVIDENCE_QUOTE_NOT_FOUND';
@@ -517,6 +522,17 @@ export async function stageCommit(options: StageCommitOptions): Promise<StageCom
 
     const now = new Date().toISOString();
 
+    // Validate Foreshadowing state machine transitions before mutating any ledgers.
+    let plannedForeshadow: PlannedForeshadowCommit | undefined;
+    if (!options.hooks?.onCommitForeshadowOps) {
+      plannedForeshadow = await planChapterForeshadowCommit({
+        bookRoot,
+        chapterId,
+        delta: stagedDelta,
+        now,
+      });
+    }
+
     // Capture previous committed scenes for this chapter (for replacement + impact hook).
     const allBeforeScenes = await loadCommittedSceneDeltas(bookRoot);
     const previousChapterScenes = allBeforeScenes.filter((s) => s.chapterId === chapterId);
@@ -600,13 +616,18 @@ export async function stageCommit(options: StageCommitOptions): Promise<StageCom
       await atomicWriteJson(callbacksPath, nextCallbacks);
     }
 
-    // Extension hook for Ticket 05 (Foreshadowing commit).
+    // Commit Foreshadowing events into `.novel/foreshadow/events.jsonl` (with optional override hook).
     if (options.hooks?.onCommitForeshadowOps) {
       await options.hooks.onCommitForeshadowOps({
         bookRoot,
         chapterId,
         delta: stagedDelta,
         now,
+      });
+    } else if (plannedForeshadow) {
+      await applyChapterForeshadowCommit({
+        bookRoot,
+        plan: plannedForeshadow,
       });
     }
 

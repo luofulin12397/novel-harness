@@ -12,6 +12,32 @@ export const ForeshadowOpTypeSchema = z.enum([
 ]);
 export type ForeshadowOpType = z.infer<typeof ForeshadowOpTypeSchema>;
 
+export const ForeshadowEventOpTypeSchema = z.enum([
+  'plan',
+  'plant',
+  'advance',
+  'pay_off',
+  'retire',
+  'demote_callback',
+  'schedule',
+  'retract',
+]);
+export type ForeshadowEventOpType = z.infer<typeof ForeshadowEventOpTypeSchema>;
+
+export const ForeshadowStatusSchema = z.enum([
+  'planned',
+  'unscheduled',
+  'planted',
+  'advanced',
+  'reverse_revealed',
+  'paid_off',
+  'retired',
+  'demoted',
+  'orphaned',
+  'retracted',
+]);
+export type ForeshadowStatus = z.infer<typeof ForeshadowStatusSchema>;
+
 export const ForeshadowAnchorSchema = z.object({
   partId: z.string().min(1).optional(),
   eventId: z.string().min(1).optional(),
@@ -21,7 +47,7 @@ export type ForeshadowAnchor = z.infer<typeof ForeshadowAnchorSchema>;
 export const ForeshadowEventSchema = z.object({
   seq: z.number().int().positive(),
   foreshadowId: z.string().min(1),
-  op: ForeshadowOpTypeSchema,
+  op: ForeshadowEventOpTypeSchema,
   chapterId: z.string().min(1),
   storyTime: StoryTimeSchema,
   origin: z.enum(['outline', 'prose']),
@@ -29,6 +55,7 @@ export const ForeshadowEventSchema = z.object({
   targetAnchor: ForeshadowAnchorSchema.optional(),
   description: z.string(),
   evidenceQuote: z.string().optional(),
+  retractedOp: z.enum(['plant', 'advance', 'pay_off']).optional(),
 });
 export type ForeshadowEvent = z.infer<typeof ForeshadowEventSchema>;
 
