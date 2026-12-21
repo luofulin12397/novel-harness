@@ -36,7 +36,21 @@ export function writeSuccess<T>(
   }
 }
 
+export class CliHandledError extends Error {
+  public readonly exitCode: ExitCode;
+
+  constructor(exitCode: ExitCode) {
+    super('CLI command exited with handled output');
+    this.name = 'CliHandledError';
+    this.exitCode = exitCode;
+  }
+}
+
 export function handleCliError(io: CliIo, jsonMode: boolean, err: unknown): ExitCode {
+  if (err instanceof CliHandledError) {
+    return err.exitCode;
+  }
+
   if (err instanceof CommanderError) {
     if (err.code === 'commander.helpDisplayed' || err.code === 'commander.version') {
       return EXIT_OK;
