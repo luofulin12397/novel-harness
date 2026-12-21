@@ -16,11 +16,11 @@ import {
   pathExists,
   readJsonFile,
   resolveWithinBookRoot,
-  sha256File,
   toBookRelativePath,
   withWorkspaceLock,
   WORKSPACE_PATHS,
 } from '../storage/index.js';
+import { computeTrackedSourceHashes, isGateRecordDrifted } from './impact.js';
 import { validateOutline } from './outline.js';
 
 export type GateAction = 'approve' | 'escalate';
@@ -193,33 +193,12 @@ async function computeEffectiveStatus(
   }
 
   if (HASH_SENSITIVE_STATUSES.has(existingRecord.status)) {
-    for (const [relFile, expectedHash] of Object.entries(existingRecord.sourceHashes)) {
-      const absFile = resolveWithinBookRoot(bookRoot, relFile);
-      if (!(await pathExists(absFile))) {
-        return 'dirty';
-      }
-      const actualHash = await sha256File(absFile);
-      if (actualHash !== expectedHash) {
-        return 'dirty';
-      }
+    if (await isGateRecordDrifted(bookRoot, existingRecord)) {
+      return 'dirty';
     }
   }
 
   return existingRecord.status;
-}
-
-async function computeSourceHashes(
-  bookRoot: string,
-  relFiles: string[],
-): Promise<Record<string, string>> {
-  const hashes: Record<string, string> = {};
-  for (const relFile of [...new Set(relFiles)].sort((a, b) => a.localeCompare(b))) {
-    const absFile = resolveWithinBookRoot(bookRoot, relFile);
-    if (await pathExists(absFile)) {
-      hashes[relFile] = await sha256File(absFile);
-    }
-  }
-  return hashes;
 }
 
 export async function approveGate(options: GateTransitionOptions): Promise<GateTransitionResult> {
@@ -282,14 +261,18 @@ export async function approveGate(options: GateTransitionOptions): Promise<GateT
       }
     }
 
-    const sourceHashes = await computeSourceHashes(bookRoot, discovered.files);
+    const includeCanon =
+      discovered.targetType === 'book' || discovered.targetType === 'chapter';
+    const sourceHashes = await computeTrackedSourceHashes(bookRoot, discovered.files, {
+      includeCanon,
+    });
     const now = new Date().toISOString();
 
     const updatedRecord: GateRecord = {
       targetId,
       targetType: discovered.targetType,
       status: 'approved',
-      retryCount: existingRecord?.retryCount ?? 0,
+      retryCount: effectiveStatus === 'escalated' ? 0 : (existingRecord?.retryCount ?? 0),
       sourceHashes,
       ...(existingRecord?.committedDeltaHash !== undefined
         ? { committedDeltaHash: existingRecord.committedDeltaHash }
@@ -380,7 +363,9 @@ export async function escalateGate(options: GateTransitionOptions): Promise<Gate
     const sourceHashes =
       existingRecord && Object.keys(existingRecord.sourceHashes).length > 0
         ? existingRecord.sourceHashes
-        : await computeSourceHashes(bookRoot, discovered.files);
+        : await computeTrackedSourceHashes(bookRoot, discovered.files, {
+            includeCanon: discovered.targetType === 'book' || discovered.targetType === 'chapter',
+          });
     const now = new Date().toISOString();
 
     const updatedRecord: GateRecord = {

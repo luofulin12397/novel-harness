@@ -15,6 +15,26 @@ export type GateStatus = z.infer<typeof GateStatusSchema>;
 export const GateTargetTypeSchema = z.enum(['book', 'part', 'event', 'chapter']);
 export type GateTargetType = z.infer<typeof GateTargetTypeSchema>;
 
+export const StaleConflictReasonSchema = z.object({
+  kind: z.enum(['read_set', 'event_precondition', 'foreshadow']),
+  sourceChapterId: z.string().min(1),
+  factKey: z.string().min(1).optional(),
+  eventId: z.string().min(1).optional(),
+  condition: z.string().min(1).optional(),
+  foreshadowId: z.string().min(1).optional(),
+  sceneId: z.string().min(1).optional(),
+  message: z.string().min(1),
+});
+export type StaleConflictReason = z.infer<typeof StaleConflictReasonSchema>;
+
+export const StaleConflictSummarySchema = z.object({
+  sourceChapterId: z.string().min(1),
+  detectedAt: z.string().min(1),
+  summary: z.string().min(1),
+  reasons: z.array(StaleConflictReasonSchema).min(1),
+});
+export type StaleConflictSummary = z.infer<typeof StaleConflictSummarySchema>;
+
 export const GateRecordSchema = z.object({
   targetId: z.string().min(1),
   targetType: GateTargetTypeSchema,
@@ -23,6 +43,7 @@ export const GateRecordSchema = z.object({
   sourceHashes: z.record(z.string(), z.string()).default({}),
   committedDeltaHash: z.string().optional(),
   note: z.string().optional(),
+  staleConflict: StaleConflictSummarySchema.optional(),
   updatedAt: z.string().min(1),
 });
 export type GateRecord = z.infer<typeof GateRecordSchema>;

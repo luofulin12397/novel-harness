@@ -41,9 +41,16 @@ import {
 } from './continuity.js';
 import {
   applyChapterForeshadowCommit,
+  loadForeshadowEvents,
   planChapterForeshadowCommit,
   type PlannedForeshadowCommit,
 } from './foreshadow.js';
+import {
+  computeDownstreamStaleImpact,
+  computeTrackedSourceHashes,
+  evaluateCriticFailure,
+  type StaleImpactRecord,
+} from './impact.js';
 
 export interface EvidenceQuoteError {
   code: 'EVIDENCE_QUOTE_NOT_FOUND';
@@ -190,18 +197,16 @@ export async function stageSubmit(options: StageSubmitOptions): Promise<StageSub
     );
   }
 
-  // Record authoritative SHA-256 hashes of chapter prose and chapter outline (if present).
-  const sourceHashes: Record<string, string> = {};
-  sourceHashes[chapterRelPath] = await sha256File(chapterAbsPath);
-
+  // Record authoritative SHA-256 hashes of chapter prose, chapter outline (if present), and tracked Canon.
   const chapterOutlineRelPath = path.posix.join(
     WORKSPACE_PATHS.chaptersOutlineDir,
     `${chapterId}.md`,
   );
-  const chapterOutlineAbsPath = resolveWithinBookRoot(bookRoot, chapterOutlineRelPath);
-  if (await pathExists(chapterOutlineAbsPath)) {
-    sourceHashes[chapterOutlineRelPath] = await sha256File(chapterOutlineAbsPath);
-  }
+  const sourceHashes = await computeTrackedSourceHashes(
+    bookRoot,
+    [chapterRelPath, chapterOutlineRelPath],
+    { includeCanon: true },
+  );
 
   const warnings: string[] = [];
   if (parsedDelta.summary.trim().length === 0) {
@@ -227,11 +232,14 @@ export async function stageSubmit(options: StageSubmitOptions): Promise<StageSub
     const updatedGate: GateRecord = {
       targetId: chapterId,
       targetType: 'chapter',
-      status: 'staged',
+      status: existing?.status === 'escalated' ? 'escalated' : 'staged',
       retryCount: existing?.retryCount ?? 0,
       sourceHashes,
       ...(existing?.committedDeltaHash !== undefined
         ? { committedDeltaHash: existing.committedDeltaHash }
+        : {}),
+      ...(existing?.status === 'escalated' && existing.note !== undefined
+        ? { note: existing.note }
         : {}),
       updatedAt: now,
     };
@@ -393,6 +401,7 @@ export interface StageCommitResult {
   committedDeltaHash: string;
   status: GateStatus;
   staleImpacted: string[];
+  staleConflicts: StaleImpactRecord[];
   updatedAt: string;
 }
 
@@ -407,7 +416,7 @@ export async function stageCommit(options: StageCommitOptions): Promise<StageCom
   const chapterId = assertSafeId(options.chapterId, 'chapterId');
   const actor = options.actor ?? 'cli';
 
-  await assertValidWorkspace(bookRoot);
+  const bookConfig = await assertValidWorkspace(bookRoot);
 
   let criticReport: CriticReport | undefined;
   if (options.criticReportPath !== undefined) {
@@ -492,7 +501,7 @@ export async function stageCommit(options: StageCommitOptions): Promise<StageCom
       );
     }
 
-    // Verify L2 critic report when provided.
+    // Verify L2 critic report when provided, tracking retry counts & forced Escalation Gate.
     if (criticReport !== undefined) {
       if (criticReport.chapterId !== chapterId) {
         throw new NovelError(
@@ -504,23 +513,69 @@ export async function stageCommit(options: StageCommitOptions): Promise<StageCom
       }
 
       if (!isCriticReportPassing(criticReport)) {
+        const failNow = new Date().toISOString();
+        const evaluation = evaluateCriticFailure({
+          chapterId,
+          existingGate,
+          criticReport,
+          maxCriticRetries: bookConfig.gates.maxCriticRetries,
+          sourceHashes: stagedDelta.sourceHashes,
+          now: failNow,
+        });
+
+        const nextGatesOnFail = GatesLedgerSchema.parse({
+          ...gatesLedger,
+          gates: {
+            ...gatesLedger.gates,
+            [chapterId]: evaluation.updatedGate,
+          },
+        });
+        await atomicWriteJson(gatesPath, nextGatesOnFail);
+
+        const auditPath = resolveWithinBookRoot(bookRoot, WORKSPACE_PATHS.audit);
+        await appendJsonl(
+          auditPath,
+          {
+            timestamp: failNow,
+            actor,
+            action: evaluation.escalated ? 'gate.escalate' : 'critic.retry',
+            target: chapterId,
+            details: {
+              retryCount: evaluation.nextRetryCount,
+              maxCriticRetries: evaluation.maxCriticRetries,
+              escalated: evaluation.escalated,
+              status: evaluation.updatedGate.status,
+              note: evaluation.note,
+              deltaAuditPassed: criticReport.deltaAuditPassed,
+              failedCritics: evaluation.failedCritics,
+            },
+          },
+          AuditEntrySchema,
+        );
+
         throw new NovelError(
-          'CRITIC_CHECK_FAILED',
+          evaluation.escalated ? 'CRITIC_ESCALATED' : 'CRITIC_CHECK_FAILED',
           EXIT_GATE_BLOCK,
-          `Cannot commit Chapter "${chapterId}": L2 Critic report did not pass`,
+          evaluation.escalated
+            ? `Cannot commit Chapter "${chapterId}": ${evaluation.note}`
+            : `Cannot commit Chapter "${chapterId}": L2 Critic report did not pass (attempt ${evaluation.nextRetryCount}/${evaluation.maxCriticRetries})`,
           {
             chapterId,
             passed: criticReport.passed,
             deltaAuditPassed: criticReport.deltaAuditPassed,
-            failedCritics: criticReport.critics
-              .filter((c) => !c.passed)
-              .map((c) => ({ critic: c.critic, issues: c.issues })),
+            retryCount: evaluation.nextRetryCount,
+            maxCriticRetries: evaluation.maxCriticRetries,
+            escalated: evaluation.escalated,
+            failedCritics: evaluation.failedCritics,
           },
         );
       }
     }
 
     const now = new Date().toISOString();
+
+    // Capture Foreshadowing events before commit for downstream stale impact diffing.
+    const previousForeshadowEvents = await loadForeshadowEvents(bookRoot);
 
     // Validate Foreshadowing state machine transitions before mutating any ledgers.
     let plannedForeshadow: PlannedForeshadowCommit | undefined;
@@ -631,40 +686,81 @@ export async function stageCommit(options: StageCommitOptions): Promise<StageCom
       });
     }
 
-    // Extension hook for Ticket 07 (Read-Set stale impact propagation).
-    const staleImpacted = options.hooks?.onComputeStaleImpact
-      ? await options.hooks.onComputeStaleImpact({
-          bookRoot,
-          chapterId,
-          previousSceneDeltas: previousChapterScenes,
-          nextSceneDeltas: nextChapterScenes,
-          delta: stagedDelta,
-        })
-      : [];
+    // Compute minimal downstream `stale` impact via Read-Set, Event preconditions, and Foreshadowing.
+    let staleImpacted: string[];
+    let staleConflicts: StaleImpactRecord[] = [];
+    if (options.hooks?.onComputeStaleImpact) {
+      staleImpacted = await options.hooks.onComputeStaleImpact({
+        bookRoot,
+        chapterId,
+        previousSceneDeltas: previousChapterScenes,
+        nextSceneDeltas: nextChapterScenes,
+        delta: stagedDelta,
+      });
+    } else {
+      staleConflicts = await computeDownstreamStaleImpact({
+        bookRoot,
+        chapterId,
+        previousSceneDeltas: previousChapterScenes,
+        nextSceneDeltas: nextChapterScenes,
+        allAfterScenes,
+        previousForeshadowEvents,
+        appendedForeshadowEvents: plannedForeshadow?.eventsToAppend ?? [],
+        gatesLedger,
+        now,
+      });
+      staleImpacted = staleConflicts.map((item) => item.chapterId);
+    }
 
-    // Update `.novel/gates.json`.
+    // Update `.novel/gates.json` (committed chapter + any impacted downstream stale chapters).
     const committedDeltaHash = sha256String(JSON.stringify(stagedDelta));
+    const isAutoPilot =
+      bookConfig.gates.chapterDraft === 'auto' ||
+      bookConfig.gates.chapterDraft === 'escalate_only';
     const nextStatus: GateStatus =
-      criticReport !== undefined || existingGate?.status === 'critic_passed'
-        ? 'critic_passed'
-        : 'lint_passed';
+      existingGate?.status === 'approved'
+        ? 'approved'
+        : isAutoPilot && criticReport !== undefined
+          ? 'approved'
+          : criticReport !== undefined || existingGate?.status === 'critic_passed'
+            ? 'critic_passed'
+            : 'lint_passed';
 
     const updatedGate: GateRecord = {
       targetId: chapterId,
       targetType: 'chapter',
       status: nextStatus,
-      retryCount: existingGate?.retryCount ?? 0,
+      retryCount: 0,
       sourceHashes: stagedDelta.sourceHashes,
       committedDeltaHash,
       updatedAt: now,
     };
 
+    const nextGatesMap: Record<string, GateRecord> = {
+      ...gatesLedger.gates,
+      [chapterId]: updatedGate,
+    };
+
+    for (const impact of staleConflicts) {
+      const priorDownstream = nextGatesMap[impact.chapterId];
+      nextGatesMap[impact.chapterId] = {
+        targetId: impact.chapterId,
+        targetType: 'chapter',
+        status: 'stale',
+        retryCount: priorDownstream?.retryCount ?? 0,
+        sourceHashes: priorDownstream?.sourceHashes ?? {},
+        ...(priorDownstream?.committedDeltaHash !== undefined
+          ? { committedDeltaHash: priorDownstream.committedDeltaHash }
+          : {}),
+        note: impact.conflict.summary,
+        staleConflict: impact.conflict,
+        updatedAt: now,
+      };
+    }
+
     const nextGates = GatesLedgerSchema.parse({
       ...gatesLedger,
-      gates: {
-        ...gatesLedger.gates,
-        [chapterId]: updatedGate,
-      },
+      gates: nextGatesMap,
     });
     await atomicWriteJson(gatesPath, nextGates);
 
@@ -682,6 +778,7 @@ export async function stageCommit(options: StageCommitOptions): Promise<StageCom
           committedDeltaHash,
           status: nextStatus,
           staleImpacted,
+          ...(staleConflicts.length > 0 ? { staleConflicts } : {}),
           sourceHashes: stagedDelta.sourceHashes,
         },
       },
@@ -698,6 +795,7 @@ export async function stageCommit(options: StageCommitOptions): Promise<StageCom
       committedDeltaHash,
       status: nextStatus,
       staleImpacted,
+      staleConflicts,
       updatedAt: now,
     };
   });

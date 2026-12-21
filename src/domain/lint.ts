@@ -26,7 +26,7 @@ import {
   resolveEventChapterSpan,
   validateChapterEventConditions,
 } from './continuity.js';
-import { filterBlockingDirtyEntries } from './context-pack.js';
+import { filterBlockingDirtyEntries } from './impact.js';
 import {
   compareChapterOrder,
   loadForeshadowEvents,

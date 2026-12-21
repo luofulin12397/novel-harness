@@ -3,34 +3,19 @@ import {
   ForeshadowEventSchema,
   GatesLedgerSchema,
   type GateRecord,
-  type GateTargetType,
 } from '../schemas/index.js';
-import { replayForeshadowing } from './foreshadow.js';
 import {
   assertValidWorkspace,
   loadGenreProfile,
-  pathExists,
   readJsonFile,
   readJsonl,
   resolveWithinBookRoot,
-  sha256File,
   WORKSPACE_PATHS,
 } from '../storage/index.js';
+import { replayForeshadowing } from './foreshadow.js';
+import { inspectGateDrift, type DirtyEntry, type StaleEntry } from './impact.js';
 
-export interface DirtyEntry {
-  targetId: string;
-  targetType: GateTargetType;
-  file?: string;
-  reason: 'hash_mismatch' | 'missing' | 'marked_dirty';
-  expectedHash?: string;
-  actualHash?: string;
-}
-
-export interface StaleEntry {
-  targetId: string;
-  targetType: GateTargetType;
-  note?: string;
-}
+export type { DirtyEntry, StaleEntry };
 
 export interface UnscheduledForeshadowEntry {
   foreshadowId: string;
@@ -60,64 +45,7 @@ export async function getWorkspaceStatus(bookRootInput: string): Promise<Workspa
   const foreshadowPath = resolveWithinBookRoot(bookRoot, WORKSPACE_PATHS.foreshadowEvents);
   const foreshadowEvents = await readJsonl(foreshadowPath, ForeshadowEventSchema);
 
-  const dirty: DirtyEntry[] = [];
-  const stale: StaleEntry[] = [];
-  const effectiveGates: Record<string, GateRecord> = {};
-
-  for (const [gateKey, record] of Object.entries(gatesLedger.gates)) {
-    let hashMismatchDetected = false;
-
-    for (const [relFile, expectedHash] of Object.entries(record.sourceHashes)) {
-      const absFile = resolveWithinBookRoot(bookRoot, relFile);
-      if (!(await pathExists(absFile))) {
-        hashMismatchDetected = true;
-        dirty.push({
-          targetId: record.targetId,
-          targetType: record.targetType,
-          file: relFile,
-          reason: 'missing',
-          expectedHash,
-        });
-        continue;
-      }
-
-      const actualHash = await sha256File(absFile);
-      if (actualHash !== expectedHash) {
-        hashMismatchDetected = true;
-        dirty.push({
-          targetId: record.targetId,
-          targetType: record.targetType,
-          file: relFile,
-          reason: 'hash_mismatch',
-          expectedHash,
-          actualHash,
-        });
-      }
-    }
-
-    const effectiveStatus = hashMismatchDetected ? 'dirty' : record.status;
-
-    if (!hashMismatchDetected && record.status === 'dirty') {
-      dirty.push({
-        targetId: record.targetId,
-        targetType: record.targetType,
-        reason: 'marked_dirty',
-      });
-    }
-
-    if (effectiveStatus === 'stale') {
-      stale.push({
-        targetId: record.targetId,
-        targetType: record.targetType,
-        ...(record.note ? { note: record.note } : {}),
-      });
-    }
-
-    effectiveGates[gateKey] = {
-      ...record,
-      status: effectiveStatus,
-    };
-  }
+  const { dirty, stale, effectiveGates } = await inspectGateDrift(bookRoot, gatesLedger);
 
   const replayedThreads = replayForeshadowing(foreshadowEvents, { strict: false });
   const unscheduledForeshadow: UnscheduledForeshadowEntry[] = replayedThreads

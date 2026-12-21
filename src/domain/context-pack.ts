@@ -49,8 +49,9 @@ import {
   loadForeshadowEvents,
   replayForeshadowing,
 } from './foreshadow.js';
+import { filterBlockingDirtyEntries } from './impact.js';
 import { loadAndValidateOutline } from './outline.js';
-import { getWorkspaceStatus, type DirtyEntry } from './status.js';
+import { getWorkspaceStatus } from './status.js';
 
 /**
  * Swappable token estimation interface.
@@ -206,53 +207,7 @@ export interface BuildContextPackResult {
   pack: ContextPack;
 }
 
-export function filterBlockingDirtyEntries(
-  dirty: readonly DirtyEntry[],
-  context: {
-    chapterId: string;
-    chapterOrder: ReadonlyArray<string>;
-    chapterEventIds: ReadonlySet<string>;
-    chapterPartIds: ReadonlySet<string>;
-  },
-): DirtyEntry[] {
-  const blocking: DirtyEntry[] = [];
-
-  for (const entry of dirty) {
-    // Any Canon file hash mismatch or missing Canon file always blocks assembly.
-    if (entry.file !== undefined && entry.file.startsWith('canon/')) {
-      blocking.push(entry);
-      continue;
-    }
-
-    if (entry.targetType === 'book') {
-      blocking.push(entry);
-      continue;
-    }
-
-    if (entry.targetType === 'part') {
-      if (context.chapterPartIds.size === 0 || context.chapterPartIds.has(entry.targetId)) {
-        blocking.push(entry);
-      }
-      continue;
-    }
-
-    if (entry.targetType === 'event') {
-      if (context.chapterEventIds.has(entry.targetId)) {
-        blocking.push(entry);
-      }
-      continue;
-    }
-
-    if (entry.targetType === 'chapter' && entry.targetId !== context.chapterId) {
-      // Upstream chapter (strictly earlier in delivery order) blocks downstream context build.
-      if (compareChapterOrder(entry.targetId, context.chapterId, context.chapterOrder) < 0) {
-        blocking.push(entry);
-      }
-    }
-  }
-
-  return blocking;
-}
+export { filterBlockingDirtyEntries };
 
 function resolveCanonCardsForChapter(
   canon: CanonStore,
