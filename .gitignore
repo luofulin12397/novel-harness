@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.scratch/
+*.lock
+*.tmp
+.novel.lock
+.DS_Store
