@@ -1,0 +1,24 @@
+schemaVersion: 1
+name: mystery-mid
+displayName: Mystery / Plot-Driven Mid-Length (Demo)
+description: Demo Genre Profile for harbor mystery fiction with tight clue tracking, Scene & Sequel pacing, and zero AI cliché tolerance.
+pacing:
+  targetWords:
+    - 120
+    - 2500
+  hookRule: end_on_tension_or_reveal
+  sceneSequelRequired: true
+style:
+  forbiddenWords:
+    - teleportation_slang
+  aiClicheMaxDensity: 0
+  aiCliches:
+    - a smirk tugged at the corner of his lips
+    - time seemed to freeze
+    - an imperceptible flash crossed his eyes
+canonExtensions:
+  harborGuildRanks:
+    - apprentice
+    - tallyman
+    - archivist
+    - inspector
