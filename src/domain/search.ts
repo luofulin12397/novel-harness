@@ -4,15 +4,15 @@ import type { SearchHit, SearchResult } from '../schemas/canon.js';
 import {
   WORKSPACE_PATHS,
   assertValidWorkspace,
+  listMarkdownFiles,
   resolveWithinBookRoot,
 } from '../storage/index.js';
 import {
   buildEntityTermRegex,
-  compareOrderKeys,
   getEntitySearchTerms,
-  listMarkdownFiles,
   loadCanon,
 } from './canon.js';
+import { compareOrderKey } from './continuity.js';
 
 export interface SearchOptions {
   query?: string;
@@ -97,7 +97,7 @@ export async function searchWorkspace(
   ]);
 
   const files = Array.from(new Set([...axiomFiles, ...entityFiles, ...chapterFiles])).sort(
-    compareOrderKeys,
+    compareOrderKey,
   );
 
   const queryLower = query?.toLowerCase();

@@ -13,7 +13,7 @@ interface StageDiscardCliOptions {
 
 interface StageCommitCliOptions {
   chapter: string;
-  criticReport?: string;
+  criticReport: string;
 }
 
 export function registerStageCommand(program: Command, io: CliIo): void {
@@ -74,7 +74,7 @@ export function registerStageCommand(program: Command, io: CliIo): void {
     .command('commit')
     .description('Atomically commit a verified Staging State Delta into Continuity State')
     .requiredOption('--chapter <id>', 'Chapter ID (e.g. ch-001)')
-    .option('--critic-report <file>', 'Optional L2 Critic report JSON file to verify before commit')
+    .requiredOption('--critic-report <file>', 'L2 Critic report JSON file to verify before commit')
     .action(async (options: StageCommitCliOptions, cmd: Command) => {
       const globals = cmd.optsWithGlobals<GlobalCliOptions>();
       const bookRoot = globals.book ?? process.cwd();
@@ -83,7 +83,7 @@ export function registerStageCommand(program: Command, io: CliIo): void {
       const result = await stageCommit({
         bookRoot,
         chapterId: options.chapter,
-        ...(options.criticReport !== undefined ? { criticReportPath: options.criticReport } : {}),
+        criticReportPath: options.criticReport,
       });
 
       writeSuccess(io, jsonMode, result, (res) =>

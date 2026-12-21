@@ -1,7 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
-  EXIT_CLI_ARG_ERROR,
   EXIT_GATE_BLOCK,
   EXIT_VALIDATION_ERROR,
   NovelError,
@@ -23,7 +22,9 @@ import {
 } from '../schemas/index.js';
 import {
   appendJsonl,
+  assertSafeId,
   assertValidWorkspace,
+  atomicWriteFile,
   atomicWriteJson,
   parseMarkdownWithFrontmatter,
   pathExists,
@@ -43,7 +44,6 @@ import {
   applyChapterForeshadowCommit,
   loadForeshadowEvents,
   planChapterForeshadowCommit,
-  type PlannedForeshadowCommit,
 } from './foreshadow.js';
 import {
   computeDownstreamStaleImpact,
@@ -51,6 +51,7 @@ import {
   evaluateCriticFailure,
   type StaleImpactRecord,
 } from './impact.js';
+import { lintChapter } from './lint.js';
 
 export interface EvidenceQuoteError {
   code: 'EVIDENCE_QUOTE_NOT_FOUND';
@@ -107,25 +108,6 @@ export function verifyDeltaEvidenceQuotes(
   }
 
   return errors;
-}
-
-function assertSafeId(id: string, label: string): string {
-  const trimmed = id.trim();
-  if (
-    trimmed.length === 0 ||
-    trimmed.includes('/') ||
-    trimmed.includes('\\') ||
-    trimmed.includes('..') ||
-    trimmed.includes('\0')
-  ) {
-    throw new NovelError(
-      'INVALID_ID',
-      EXIT_CLI_ARG_ERROR,
-      `Invalid ${label} "${id}": must be a non-empty identifier without path separators`,
-      { [label]: id },
-    );
-  }
-  return trimmed;
 }
 
 export function getStagingDeltaRelPath(chapterId: string): string {
@@ -363,35 +345,51 @@ export async function stageDiscard(options: StageDiscardOptions): Promise<StageD
   };
 }
 
-export interface StageCommitHooks {
-  /**
-   * Extension hook for Ticket 05: commit staged foreshadowOps into `.novel/foreshadow/events.jsonl`.
-   */
-  onCommitForeshadowOps?: (context: {
-    bookRoot: string;
-    chapterId: string;
-    delta: StateDelta;
-    now: string;
-  }) => Promise<void>;
+interface FileBackup {
+  existed: boolean;
+  bytes?: Buffer;
+}
 
-  /**
-   * Extension hook for Ticket 07: compute downstream `stale` Chapters using Read-Set dependencies.
-   */
-  onComputeStaleImpact?: (context: {
-    bookRoot: string;
-    chapterId: string;
-    previousSceneDeltas: CommittedSceneDelta[];
-    nextSceneDeltas: CommittedSceneDelta[];
-    delta: StateDelta;
-  }) => Promise<string[]>;
+class CommitTransaction {
+  private readonly backups = new Map<string, FileBackup>();
+
+  async snapshot(absPath: string): Promise<void> {
+    if (this.backups.has(absPath)) return;
+    try {
+      const bytes = await fs.readFile(absPath);
+      this.backups.set(absPath, { existed: true, bytes });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+        this.backups.set(absPath, { existed: false });
+        return;
+      }
+      throw err;
+    }
+  }
+
+  async rollback(): Promise<void> {
+    const entries = Array.from(this.backups.entries()).reverse();
+    for (const [absPath, backup] of entries) {
+      try {
+        if (backup.existed && backup.bytes !== undefined) {
+          await atomicWriteFile(absPath, backup.bytes);
+        } else {
+          await fs.unlink(absPath).catch((err: NodeJS.ErrnoException) => {
+            if (err.code !== 'ENOENT') throw err;
+          });
+        }
+      } catch {
+        // Best-effort restore for remaining files so one failure does not abort rollback.
+      }
+    }
+  }
 }
 
 export interface StageCommitOptions {
   bookRoot: string;
   chapterId: string;
-  criticReportPath?: string;
+  criticReportPath: string;
   actor?: string;
-  hooks?: StageCommitHooks;
 }
 
 export interface StageCommitResult {
@@ -418,11 +416,17 @@ export async function stageCommit(options: StageCommitOptions): Promise<StageCom
 
   const bookConfig = await assertValidWorkspace(bookRoot);
 
-  let criticReport: CriticReport | undefined;
-  if (options.criticReportPath !== undefined) {
-    const absReportPath = path.resolve(options.criticReportPath);
-    criticReport = await readJsonFile(absReportPath, CriticReportSchema);
+  if (!options.criticReportPath || options.criticReportPath.trim().length === 0) {
+    throw new NovelError(
+      'CRITIC_REPORT_REQUIRED',
+      EXIT_GATE_BLOCK,
+      `Cannot commit Chapter "${chapterId}": L2 Critic report (--critic-report) is required`,
+      { chapterId },
+    );
   }
+
+  const absReportPath = path.resolve(options.criticReportPath);
+  const criticReport = await readJsonFile(absReportPath, CriticReportSchema);
 
   return withWorkspaceLock(bookRoot, async () => {
     const stagingRelPath = getStagingDeltaRelPath(chapterId);
@@ -501,75 +505,91 @@ export async function stageCommit(options: StageCommitOptions): Promise<StageCom
       );
     }
 
-    // Verify L2 critic report when provided, tracking retry counts & forced Escalation Gate.
-    if (criticReport !== undefined) {
-      if (criticReport.chapterId !== chapterId) {
-        throw new NovelError(
-          'CRITIC_REPORT_CHAPTER_MISMATCH',
-          EXIT_GATE_BLOCK,
-          `Critic report chapterId "${criticReport.chapterId}" does not match "${chapterId}"`,
-          { expected: chapterId, actual: criticReport.chapterId },
-        );
-      }
-
-      if (!isCriticReportPassing(criticReport)) {
-        const failNow = new Date().toISOString();
-        const evaluation = evaluateCriticFailure({
+    // Enforce deterministic L1 Lint Gate before any ledger writes or L2 Critic commit.
+    const lintResult = await lintChapter(bookRoot, {
+      chapterId,
+      allowUpstreamOrphanRetraction: true,
+    });
+    if (!lintResult.ok) {
+      throw new NovelError(
+        'L1_LINT_FAILED',
+        EXIT_GATE_BLOCK,
+        `Cannot commit Chapter "${chapterId}": L1 lint failed with ${lintResult.errors.length} error(s) (${lintResult.errors.map((e) => e.code).join(', ')})`,
+        {
           chapterId,
-          existingGate,
-          criticReport,
-          maxCriticRetries: bookConfig.gates.maxCriticRetries,
-          sourceHashes: stagedDelta.sourceHashes,
-          now: failNow,
-        });
+          errors: lintResult.errors,
+          warnings: lintResult.warnings,
+        },
+      );
+    }
 
-        const nextGatesOnFail = GatesLedgerSchema.parse({
-          ...gatesLedger,
-          gates: {
-            ...gatesLedger.gates,
-            [chapterId]: evaluation.updatedGate,
-          },
-        });
-        await atomicWriteJson(gatesPath, nextGatesOnFail);
+    // Verify required L2 critic report, tracking retry counts & forced Escalation Gate.
+    if (criticReport.chapterId !== chapterId) {
+      throw new NovelError(
+        'CRITIC_REPORT_CHAPTER_MISMATCH',
+        EXIT_GATE_BLOCK,
+        `Critic report chapterId "${criticReport.chapterId}" does not match "${chapterId}"`,
+        { expected: chapterId, actual: criticReport.chapterId },
+      );
+    }
 
-        const auditPath = resolveWithinBookRoot(bookRoot, WORKSPACE_PATHS.audit);
-        await appendJsonl(
-          auditPath,
-          {
-            timestamp: failNow,
-            actor,
-            action: evaluation.escalated ? 'gate.escalate' : 'critic.retry',
-            target: chapterId,
-            details: {
-              retryCount: evaluation.nextRetryCount,
-              maxCriticRetries: evaluation.maxCriticRetries,
-              escalated: evaluation.escalated,
-              status: evaluation.updatedGate.status,
-              note: evaluation.note,
-              deltaAuditPassed: criticReport.deltaAuditPassed,
-              failedCritics: evaluation.failedCritics,
-            },
-          },
-          AuditEntrySchema,
-        );
+    if (!isCriticReportPassing(criticReport)) {
+      const failNow = new Date().toISOString();
+      const evaluation = evaluateCriticFailure({
+        chapterId,
+        existingGate,
+        criticReport,
+        maxCriticRetries: bookConfig.gates.maxCriticRetries,
+        sourceHashes: stagedDelta.sourceHashes,
+        now: failNow,
+      });
 
-        throw new NovelError(
-          evaluation.escalated ? 'CRITIC_ESCALATED' : 'CRITIC_CHECK_FAILED',
-          EXIT_GATE_BLOCK,
-          evaluation.escalated
-            ? `Cannot commit Chapter "${chapterId}": ${evaluation.note}`
-            : `Cannot commit Chapter "${chapterId}": L2 Critic report did not pass (attempt ${evaluation.nextRetryCount}/${evaluation.maxCriticRetries})`,
-          {
-            chapterId,
-            passed: criticReport.passed,
-            deltaAuditPassed: criticReport.deltaAuditPassed,
+      const nextGatesOnFail = GatesLedgerSchema.parse({
+        ...gatesLedger,
+        gates: {
+          ...gatesLedger.gates,
+          [chapterId]: evaluation.updatedGate,
+        },
+      });
+      await atomicWriteJson(gatesPath, nextGatesOnFail);
+
+      const auditPath = resolveWithinBookRoot(bookRoot, WORKSPACE_PATHS.audit);
+      await appendJsonl(
+        auditPath,
+        {
+          timestamp: failNow,
+          actor,
+          action: evaluation.escalated ? 'gate.escalate' : 'critic.retry',
+          target: chapterId,
+          details: {
             retryCount: evaluation.nextRetryCount,
             maxCriticRetries: evaluation.maxCriticRetries,
             escalated: evaluation.escalated,
+            status: evaluation.updatedGate.status,
+            note: evaluation.note,
+            deltaAuditPassed: criticReport.deltaAuditPassed,
             failedCritics: evaluation.failedCritics,
           },
-        );
-      }
+        },
+        AuditEntrySchema,
+      );
+
+      throw new NovelError(
+        evaluation.escalated ? 'CRITIC_ESCALATED' : 'CRITIC_CHECK_FAILED',
+        EXIT_GATE_BLOCK,
+        evaluation.escalated
+          ? `Cannot commit Chapter "${chapterId}": ${evaluation.note}`
+          : `Cannot commit Chapter "${chapterId}": L2 Critic report did not pass (attempt ${evaluation.nextRetryCount}/${evaluation.maxCriticRetries})`,
+        {
+          chapterId,
+          passed: criticReport.passed,
+          deltaAuditPassed: criticReport.deltaAuditPassed,
+          retryCount: evaluation.nextRetryCount,
+          maxCriticRetries: evaluation.maxCriticRetries,
+          escalated: evaluation.escalated,
+          failedCritics: evaluation.failedCritics,
+        },
+      );
     }
 
     const now = new Date().toISOString();
@@ -578,23 +598,21 @@ export async function stageCommit(options: StageCommitOptions): Promise<StageCom
     const previousForeshadowEvents = await loadForeshadowEvents(bookRoot);
 
     // Validate Foreshadowing state machine transitions before mutating any ledgers.
-    let plannedForeshadow: PlannedForeshadowCommit | undefined;
-    if (!options.hooks?.onCommitForeshadowOps) {
-      plannedForeshadow = await planChapterForeshadowCommit({
-        bookRoot,
-        chapterId,
-        delta: stagedDelta,
-        now,
-      });
-    }
+    const plannedForeshadow = await planChapterForeshadowCommit({
+      bookRoot,
+      chapterId,
+      delta: stagedDelta,
+      now,
+    });
 
-    // Capture previous committed scenes for this chapter (for replacement + impact hook).
+    // Capture previous committed scenes for this chapter (for replacement + impact diffing).
     const allBeforeScenes = await loadCommittedSceneDeltas(bookRoot);
     const previousChapterScenes = allBeforeScenes.filter((s) => s.chapterId === chapterId);
 
-    // Write each committed SceneDelta atomically.
+    // Prepare all scene targets and paths before beginning multi-file writes.
     const nextChapterScenes: CommittedSceneDelta[] = [];
     const nextSceneIdSet = new Set<string>();
+    const sceneWriteTargets: Array<{ absPath: string; scene: CommittedSceneDelta }> = [];
 
     for (const scene of stagedDelta.sceneDeltas) {
       assertSafeId(scene.sceneId, 'sceneId');
@@ -608,195 +626,212 @@ export async function stageCommit(options: StageCommitOptions): Promise<StageCom
         `${committedScene.sceneId}.json`,
       );
       const sceneAbsPath = resolveWithinBookRoot(bookRoot, sceneRelPath);
-      await atomicWriteJson(sceneAbsPath, committedScene);
+      sceneWriteTargets.push({ absPath: sceneAbsPath, scene: committedScene });
       nextChapterScenes.push(committedScene);
       nextSceneIdSet.add(committedScene.sceneId);
     }
 
-    // Clean up any removed scene files from an earlier commit of this same chapter.
+    const staleSceneAbsPaths: string[] = [];
     for (const prevScene of previousChapterScenes) {
       if (!nextSceneIdSet.has(prevScene.sceneId)) {
         const staleSceneRelPath = path.posix.join(
           WORKSPACE_PATHS.scenesStateDir,
           `${prevScene.sceneId}.json`,
         );
-        const staleSceneAbsPath = resolveWithinBookRoot(bookRoot, staleSceneRelPath);
+        staleSceneAbsPaths.push(resolveWithinBookRoot(bookRoot, staleSceneRelPath));
+      }
+    }
+
+    const materializedLatestAbsPath = resolveWithinBookRoot(
+      bookRoot,
+      path.posix.join(WORKSPACE_PATHS.materializedStateDir, 'latest.json'),
+    );
+    const summariesPath = resolveWithinBookRoot(bookRoot, WORKSPACE_PATHS.summaries);
+    const callbacksPath = resolveWithinBookRoot(bookRoot, WORKSPACE_PATHS.callbacks);
+    const foreshadowPath = resolveWithinBookRoot(bookRoot, WORKSPACE_PATHS.foreshadowEvents);
+    const auditPath = resolveWithinBookRoot(bookRoot, WORKSPACE_PATHS.audit);
+
+    // Snapshot all files that will be touched so any mid-commit I/O error rolls back cleanly.
+    const tx = new CommitTransaction();
+    for (const { absPath } of sceneWriteTargets) {
+      await tx.snapshot(absPath);
+    }
+    for (const absPath of staleSceneAbsPaths) {
+      await tx.snapshot(absPath);
+    }
+    await tx.snapshot(materializedLatestAbsPath);
+    await tx.snapshot(summariesPath);
+    if (stagedDelta.callbackAdds.length > 0) {
+      await tx.snapshot(callbacksPath);
+    }
+    if (plannedForeshadow.eventsToAppend.length > 0) {
+      await tx.snapshot(foreshadowPath);
+    }
+    await tx.snapshot(gatesPath);
+    await tx.snapshot(auditPath);
+    await tx.snapshot(stagingAbsPath);
+
+    try {
+      // Write each committed SceneDelta atomically.
+      for (const { absPath, scene } of sceneWriteTargets) {
+        await atomicWriteJson(absPath, scene);
+      }
+
+      // Clean up any removed scene files from an earlier commit of this same chapter.
+      for (const staleSceneAbsPath of staleSceneAbsPaths) {
         if (await pathExists(staleSceneAbsPath)) {
           await fs.unlink(staleSceneAbsPath);
         }
       }
-    }
 
-    // Re-materialize latest ContinuityState snapshot cache.
-    const allAfterScenes = [
-      ...allBeforeScenes.filter((s) => s.chapterId !== chapterId),
-      ...nextChapterScenes,
-    ];
-    const latestState = materializeContinuityState(allAfterScenes);
-    await writeMaterializedSnapshot(bookRoot, latestState, 'latest');
+      // Re-materialize latest ContinuityState snapshot cache.
+      const allAfterScenes = [
+        ...allBeforeScenes.filter((s) => s.chapterId !== chapterId),
+        ...nextChapterScenes,
+      ];
+      const latestState = materializeContinuityState(allAfterScenes);
+      await writeMaterializedSnapshot(bookRoot, latestState, 'latest');
 
-    // Update `.novel/summaries.json`.
-    const summariesPath = resolveWithinBookRoot(bookRoot, WORKSPACE_PATHS.summaries);
-    const summariesLedger = await readJsonFile(summariesPath, SummariesLedgerSchema);
-    const nextSummaries = SummariesLedgerSchema.parse({
-      ...summariesLedger,
-      chapters: {
-        ...summariesLedger.chapters,
-        ...(stagedDelta.summary.trim().length > 0 ? { [chapterId]: stagedDelta.summary } : {}),
-      },
-    });
-    await atomicWriteJson(summariesPath, nextSummaries);
+      // Update `.novel/summaries.json`.
+      const summariesLedger = await readJsonFile(summariesPath, SummariesLedgerSchema);
+      const nextSummaries = SummariesLedgerSchema.parse({
+        ...summariesLedger,
+        chapters: {
+          ...summariesLedger.chapters,
+          ...(stagedDelta.summary.trim().length > 0 ? { [chapterId]: stagedDelta.summary } : {}),
+        },
+      });
+      await atomicWriteJson(summariesPath, nextSummaries);
 
-    // Update `.novel/callbacks.json`.
-    if (stagedDelta.callbackAdds.length > 0) {
-      const callbacksPath = resolveWithinBookRoot(bookRoot, WORKSPACE_PATHS.callbacks);
-      const callbacksLedger = await readJsonFile(callbacksPath, CallbacksLedgerSchema);
-      const byId = new Map<string, CallbackItem>(
-        callbacksLedger.items.map((item) => [item.id, item]),
-      );
-      for (const add of stagedDelta.callbackAdds) {
-        byId.set(add.id, {
-          id: add.id,
-          chapterId,
-          description: add.description,
-          ...(add.motif !== undefined ? { motif: add.motif } : {}),
-          ...(add.evidenceQuote !== undefined ? { evidenceQuote: add.evidenceQuote } : {}),
-          createdAt: now,
+      // Update `.novel/callbacks.json`.
+      if (stagedDelta.callbackAdds.length > 0) {
+        const callbacksLedger = await readJsonFile(callbacksPath, CallbacksLedgerSchema);
+        const byId = new Map<string, CallbackItem>(
+          callbacksLedger.items.map((item) => [item.id, item]),
+        );
+        for (const add of stagedDelta.callbackAdds) {
+          byId.set(add.id, {
+            id: add.id,
+            chapterId,
+            description: add.description,
+            ...(add.motif !== undefined ? { motif: add.motif } : {}),
+            ...(add.evidenceQuote !== undefined ? { evidenceQuote: add.evidenceQuote } : {}),
+            createdAt: now,
+          });
+        }
+        const nextCallbacks = CallbacksLedgerSchema.parse({
+          ...callbacksLedger,
+          items: [...byId.values()],
         });
+        await atomicWriteJson(callbacksPath, nextCallbacks);
       }
-      const nextCallbacks = CallbacksLedgerSchema.parse({
-        ...callbacksLedger,
-        items: [...byId.values()],
-      });
-      await atomicWriteJson(callbacksPath, nextCallbacks);
-    }
 
-    // Commit Foreshadowing events into `.novel/foreshadow/events.jsonl` (with optional override hook).
-    if (options.hooks?.onCommitForeshadowOps) {
-      await options.hooks.onCommitForeshadowOps({
-        bookRoot,
-        chapterId,
-        delta: stagedDelta,
-        now,
-      });
-    } else if (plannedForeshadow) {
+      // Commit Foreshadowing events into `.novel/foreshadow/events.jsonl`.
       await applyChapterForeshadowCommit({
         bookRoot,
         plan: plannedForeshadow,
       });
-    }
 
-    // Compute minimal downstream `stale` impact via Read-Set, Event preconditions, and Foreshadowing.
-    let staleImpacted: string[];
-    let staleConflicts: StaleImpactRecord[] = [];
-    if (options.hooks?.onComputeStaleImpact) {
-      staleImpacted = await options.hooks.onComputeStaleImpact({
-        bookRoot,
-        chapterId,
-        previousSceneDeltas: previousChapterScenes,
-        nextSceneDeltas: nextChapterScenes,
-        delta: stagedDelta,
-      });
-    } else {
-      staleConflicts = await computeDownstreamStaleImpact({
+      // Compute minimal downstream `stale` impact via Read-Set, Event preconditions, and Foreshadowing.
+      const staleConflicts = await computeDownstreamStaleImpact({
         bookRoot,
         chapterId,
         previousSceneDeltas: previousChapterScenes,
         nextSceneDeltas: nextChapterScenes,
         allAfterScenes,
         previousForeshadowEvents,
-        appendedForeshadowEvents: plannedForeshadow?.eventsToAppend ?? [],
+        appendedForeshadowEvents: plannedForeshadow.eventsToAppend,
         gatesLedger,
         now,
       });
-      staleImpacted = staleConflicts.map((item) => item.chapterId);
-    }
+      const staleImpacted = staleConflicts.map((item) => item.chapterId);
 
-    // Update `.novel/gates.json` (committed chapter + any impacted downstream stale chapters).
-    const committedDeltaHash = sha256String(JSON.stringify(stagedDelta));
-    const isAutoPilot =
-      bookConfig.gates.chapterDraft === 'auto' ||
-      bookConfig.gates.chapterDraft === 'escalate_only';
-    const nextStatus: GateStatus =
-      existingGate?.status === 'approved'
-        ? 'approved'
-        : isAutoPilot && criticReport !== undefined
+      // Update `.novel/gates.json` (committed chapter + any impacted downstream stale chapters).
+      const committedDeltaHash = sha256String(JSON.stringify(stagedDelta));
+      const isAutoPilot =
+        bookConfig.gates.chapterDraft === 'auto' ||
+        bookConfig.gates.chapterDraft === 'escalate_only';
+      const nextStatus: GateStatus =
+        existingGate?.status === 'approved'
           ? 'approved'
-          : criticReport !== undefined || existingGate?.status === 'critic_passed'
-            ? 'critic_passed'
-            : 'lint_passed';
+          : isAutoPilot
+            ? 'approved'
+            : 'critic_passed';
 
-    const updatedGate: GateRecord = {
-      targetId: chapterId,
-      targetType: 'chapter',
-      status: nextStatus,
-      retryCount: 0,
-      sourceHashes: stagedDelta.sourceHashes,
-      committedDeltaHash,
-      updatedAt: now,
-    };
-
-    const nextGatesMap: Record<string, GateRecord> = {
-      ...gatesLedger.gates,
-      [chapterId]: updatedGate,
-    };
-
-    for (const impact of staleConflicts) {
-      const priorDownstream = nextGatesMap[impact.chapterId];
-      nextGatesMap[impact.chapterId] = {
-        targetId: impact.chapterId,
+      const updatedGate: GateRecord = {
+        targetId: chapterId,
         targetType: 'chapter',
-        status: 'stale',
-        retryCount: priorDownstream?.retryCount ?? 0,
-        sourceHashes: priorDownstream?.sourceHashes ?? {},
-        ...(priorDownstream?.committedDeltaHash !== undefined
-          ? { committedDeltaHash: priorDownstream.committedDeltaHash }
-          : {}),
-        note: impact.conflict.summary,
-        staleConflict: impact.conflict,
+        status: nextStatus,
+        retryCount: 0,
+        sourceHashes: stagedDelta.sourceHashes,
+        committedDeltaHash,
         updatedAt: now,
       };
-    }
 
-    const nextGates = GatesLedgerSchema.parse({
-      ...gatesLedger,
-      gates: nextGatesMap,
-    });
-    await atomicWriteJson(gatesPath, nextGates);
+      const nextGatesMap: Record<string, GateRecord> = {
+        ...gatesLedger.gates,
+        [chapterId]: updatedGate,
+      };
 
-    // Append audit log.
-    const auditPath = resolveWithinBookRoot(bookRoot, WORKSPACE_PATHS.audit);
-    await appendJsonl(
-      auditPath,
-      {
-        timestamp: now,
-        actor,
-        action: 'stage.commit',
-        target: chapterId,
-        details: {
-          committedScenes: nextChapterScenes.map((s) => s.sceneId),
-          committedDeltaHash,
-          status: nextStatus,
-          staleImpacted,
-          ...(staleConflicts.length > 0 ? { staleConflicts } : {}),
-          sourceHashes: stagedDelta.sourceHashes,
+      for (const impact of staleConflicts) {
+        const priorDownstream = nextGatesMap[impact.chapterId];
+        nextGatesMap[impact.chapterId] = {
+          targetId: impact.chapterId,
+          targetType: 'chapter',
+          status: 'stale',
+          retryCount: priorDownstream?.retryCount ?? 0,
+          sourceHashes: priorDownstream?.sourceHashes ?? {},
+          ...(priorDownstream?.committedDeltaHash !== undefined
+            ? { committedDeltaHash: priorDownstream.committedDeltaHash }
+            : {}),
+          note: impact.conflict.summary,
+          staleConflict: impact.conflict,
+          updatedAt: now,
+        };
+      }
+
+      const nextGates = GatesLedgerSchema.parse({
+        ...gatesLedger,
+        gates: nextGatesMap,
+      });
+      await atomicWriteJson(gatesPath, nextGates);
+
+      // Append audit log.
+      await appendJsonl(
+        auditPath,
+        {
+          timestamp: now,
+          actor,
+          action: 'stage.commit',
+          target: chapterId,
+          details: {
+            committedScenes: nextChapterScenes.map((s) => s.sceneId),
+            committedDeltaHash,
+            status: nextStatus,
+            staleImpacted,
+            ...(staleConflicts.length > 0 ? { staleConflicts } : {}),
+            sourceHashes: stagedDelta.sourceHashes,
+          },
         },
-      },
-      AuditEntrySchema,
-    );
+        AuditEntrySchema,
+      );
 
-    // Remove staging file after all ledgers have been atomically updated.
-    await fs.unlink(stagingAbsPath);
+      // Remove staging file after all ledgers have been atomically updated.
+      await fs.unlink(stagingAbsPath);
 
-    return {
-      committed: true,
-      chapterId,
-      committedScenes: nextChapterScenes.map((s) => s.sceneId),
-      committedDeltaHash,
-      status: nextStatus,
-      staleImpacted,
-      staleConflicts,
-      updatedAt: now,
-    };
+      return {
+        committed: true,
+        chapterId,
+        committedScenes: nextChapterScenes.map((s) => s.sceneId),
+        committedDeltaHash,
+        status: nextStatus,
+        staleImpacted,
+        staleConflicts,
+        updatedAt: now,
+      };
+    } catch (err) {
+      await tx.rollback();
+      throw err;
+    }
   });
 }

@@ -1,5 +1,4 @@
 import fs from 'node:fs/promises';
-import path from 'node:path';
 import { EXIT_VALIDATION_ERROR, NovelError } from '../errors.js';
 import {
   CanonEntitySchema,
@@ -11,10 +10,11 @@ import {
 import type { StoryTime } from '../schemas/story-time.js';
 import {
   WORKSPACE_PATHS,
+  listMarkdownFiles,
   parseMarkdownWithFrontmatter,
   resolveWithinBookRoot,
-  toBookRelativePath,
 } from '../storage/index.js';
+import { compareOrderKey } from './continuity.js';
 
 export interface CanonStore {
   axioms: CanonEntity[];
@@ -54,22 +54,16 @@ export interface ResolveCanonOptions {
   ignoreMissingSeeds?: boolean;
 }
 
-export function compareOrderKeys(a: string, b: string): number {
-  if (a < b) return -1;
-  if (a > b) return 1;
-  return 0;
-}
-
 export function extractStoryTimeOrderKey(storyTime: StoryTime | string): string {
   return typeof storyTime === 'string' ? storyTime : storyTime.orderKey;
 }
 
 export function isStoryTimeInEra(storyTime: StoryTime | string, era: CanonEra): boolean {
   const key = extractStoryTimeOrderKey(storyTime);
-  if (era.validFromStoryTime !== undefined && compareOrderKeys(key, era.validFromStoryTime) < 0) {
+  if (era.validFromStoryTime !== undefined && compareOrderKey(key, era.validFromStoryTime) < 0) {
     return false;
   }
-  if (era.validUntilStoryTime !== undefined && compareOrderKeys(key, era.validUntilStoryTime) > 0) {
+  if (era.validUntilStoryTime !== undefined && compareOrderKey(key, era.validUntilStoryTime) > 0) {
     return false;
   }
   return true;
@@ -82,44 +76,14 @@ export function doErasOverlap(a: CanonEra, b: CanonEra): boolean {
   const aStartsBeforeOrAtBEnd =
     a.validFromStoryTime === undefined ||
     b.validUntilStoryTime === undefined ||
-    compareOrderKeys(a.validFromStoryTime, b.validUntilStoryTime) <= 0;
+    compareOrderKey(a.validFromStoryTime, b.validUntilStoryTime) <= 0;
 
   const bStartsBeforeOrAtAEnd =
     b.validFromStoryTime === undefined ||
     a.validUntilStoryTime === undefined ||
-    compareOrderKeys(b.validFromStoryTime, a.validUntilStoryTime) <= 0;
+    compareOrderKey(b.validFromStoryTime, a.validUntilStoryTime) <= 0;
 
   return aStartsBeforeOrAtBEnd && bStartsBeforeOrAtAEnd;
-}
-
-export async function listMarkdownFiles(bookRoot: string, relDir: string): Promise<string[]> {
-  const dirAbs = resolveWithinBookRoot(bookRoot, relDir);
-  const collected: string[] = [];
-
-  async function walk(currentAbs: string): Promise<void> {
-    let entries;
-    try {
-      entries = await fs.readdir(currentAbs, { withFileTypes: true });
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
-        return;
-      }
-      throw err;
-    }
-
-    for (const entry of entries) {
-      const childAbs = resolveWithinBookRoot(bookRoot, path.join(currentAbs, entry.name));
-      if (entry.isDirectory()) {
-        await walk(childAbs);
-      } else if (entry.isFile() && entry.name.endsWith('.md')) {
-        collected.push(toBookRelativePath(bookRoot, childAbs));
-      }
-    }
-  }
-
-  await walk(dirAbs);
-  collected.sort(compareOrderKeys);
-  return collected;
 }
 
 function validateEntityEras(entityId: string, file: string, eras: CanonEra[]): void {
@@ -139,7 +103,7 @@ function validateEntityEras(entityId: string, file: string, eras: CanonEra[]): v
     if (
       era.validFromStoryTime !== undefined &&
       era.validUntilStoryTime !== undefined &&
-      compareOrderKeys(era.validFromStoryTime, era.validUntilStoryTime) > 0
+      compareOrderKey(era.validFromStoryTime, era.validUntilStoryTime) > 0
     ) {
       throw new NovelError(
         'INVALID_ERA_INTERVAL',
@@ -304,9 +268,9 @@ export async function loadCanon(bookRoot: string): Promise<CanonStore> {
     }
   }
 
-  axioms.sort((a, b) => compareOrderKeys(a.id, b.id));
-  entities.sort((a, b) => compareOrderKeys(a.id, b.id));
-  all.sort((a, b) => compareOrderKeys(a.id, b.id));
+  axioms.sort((a, b) => compareOrderKey(a.id, b.id));
+  entities.sort((a, b) => compareOrderKey(a.id, b.id));
+  all.sort((a, b) => compareOrderKey(a.id, b.id));
 
   return {
     axioms,
@@ -362,7 +326,7 @@ export function traverseCanonGraph(
 ): ResolvedCanonCard[] {
   const maxHops = options.maxHops ?? 2;
   const ignoreMissingSeeds = options.ignoreMissingSeeds ?? false;
-  const uniqueSeeds = Array.from(new Set(seedIds)).sort(compareOrderKeys);
+  const uniqueSeeds = Array.from(new Set(seedIds)).sort(compareOrderKey);
 
   const visited = new Map<string, number>();
   const resolved = new Map<string, ResolvedCanonCard>();
@@ -408,7 +372,7 @@ export function traverseCanonGraph(
       continue;
     }
 
-    const sortedLinks = [...entity.links].sort(compareOrderKeys);
+    const sortedLinks = [...entity.links].sort(compareOrderKey);
     for (const neighborId of sortedLinks) {
       if (visited.has(neighborId)) {
         continue;
@@ -435,7 +399,7 @@ export function traverseCanonGraph(
 
   return Array.from(resolved.values()).sort((a, b) => {
     if (a.hop !== b.hop) return a.hop - b.hop;
-    return compareOrderKeys(a.id, b.id);
+    return compareOrderKey(a.id, b.id);
   });
 }
 
@@ -467,6 +431,19 @@ export function resolveCanonForStoryTime(
       ignoreMissingSeeds: options.ignoreMissingSeeds ?? false,
     });
     entities = traversed.filter((card) => card.type !== 'axiom');
+    const includedIds = new Set(entities.map((card) => card.id));
+    for (const entity of canon.entities) {
+      if (!entity.pinned || includedIds.has(entity.id)) continue;
+      const era = resolveEntityEra(entity, orderKey);
+      if (era) {
+        entities.push(toResolvedCard(entity, era, 0));
+        includedIds.add(entity.id);
+      }
+    }
+    entities.sort((a, b) => {
+      if (a.hop !== b.hop) return a.hop - b.hop;
+      return compareOrderKey(a.id, b.id);
+    });
   } else {
     entities = [];
     for (const entity of canon.entities) {

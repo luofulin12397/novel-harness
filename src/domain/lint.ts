@@ -1,9 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
-  EXIT_CLI_ARG_ERROR,
   isNovelError,
-  NovelError,
 } from '../errors.js';
 import {
   StateDeltaSchema,
@@ -12,6 +10,7 @@ import {
   type StateDelta,
 } from '../schemas/index.js';
 import {
+  assertSafeId,
   assertValidWorkspace,
   loadGenreProfile,
   parseMarkdownWithFrontmatter,
@@ -64,25 +63,6 @@ function countPhraseOccurrences(text: string, phrase: string): number {
   return matches ? matches.length : 0;
 }
 
-function assertSafeChapterId(chapterId: string): string {
-  const trimmed = chapterId.trim();
-  if (
-    trimmed.length === 0 ||
-    trimmed.includes('/') ||
-    trimmed.includes('\\') ||
-    trimmed.includes('..') ||
-    trimmed.includes('\0')
-  ) {
-    throw new NovelError(
-      'INVALID_ID',
-      EXIT_CLI_ARG_ERROR,
-      `Invalid chapterId "${chapterId}": must be a non-empty identifier without path separators`,
-      { chapterId },
-    );
-  }
-  return trimmed;
-}
-
 export interface LintIssue {
   code: string;
   path?: string;
@@ -92,6 +72,12 @@ export interface LintIssue {
 
 export interface LintChapterOptions {
   chapterId: string;
+  /**
+   * When true (used by `stageCommit`), retracting a `plant` in an upstream rewrite that
+   * orphans a downstream already-committed `pay_off` is emitted as a warning instead of a
+   * blocking error so the upstream rewrite can commit and mark the downstream chapter `stale`.
+   */
+  allowUpstreamOrphanRetraction?: boolean;
 }
 
 export interface LintChapterResult {
@@ -117,7 +103,7 @@ export async function lintChapter(
   options: LintChapterOptions,
 ): Promise<LintChapterResult> {
   const bookRoot = path.resolve(bookRootInput);
-  const chapterId = assertSafeChapterId(options.chapterId);
+  const chapterId = assertSafeId(options.chapterId, 'chapterId');
 
   const bookConfig = await assertValidWorkspace(bookRoot);
   const genreProfile = await loadGenreProfile(bookRoot, bookConfig.profile);
@@ -350,13 +336,31 @@ export async function lintChapter(
   for (const thread of previewThreads) {
     // 5a. Orphaned thread detection
     if (thread.status === 'orphaned') {
+      const isDownstreamOrphanCausedByUpstreamRewrite =
+        Boolean(options.allowUpstreamOrphanRetraction) &&
+        stagedPlanRetractedIds.has(thread.foreshadowId) &&
+        thread.paidOffInChapter !== chapterId &&
+        !stagedForeshadowIds.has(thread.foreshadowId);
+
       const relevantToChapter =
         thread.paidOffInChapter === chapterId ||
         thread.lastChapterId === chapterId ||
         stagedForeshadowIds.has(thread.foreshadowId) ||
         stagedPlanRetractedIds.has(thread.foreshadowId);
 
-      if (relevantToChapter) {
+      if (isDownstreamOrphanCausedByUpstreamRewrite) {
+        warnings.push({
+          code: 'FORESHADOW_ORPHANED',
+          path: `foreshadow.${thread.foreshadowId}`,
+          message:
+            thread.orphanedReason ??
+            `Retracting "${thread.foreshadowId}" in "${chapterId}" orphans downstream payoff in "${thread.paidOffInChapter ?? 'unknown'}" (will be marked stale)`,
+          details: {
+            foreshadowId: thread.foreshadowId,
+            paidOffInChapter: thread.paidOffInChapter,
+          },
+        });
+      } else if (relevantToChapter) {
         errors.push({
           code: 'FORESHADOW_ORPHANED',
           path: `foreshadow.${thread.foreshadowId}`,

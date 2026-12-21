@@ -49,5 +49,5 @@ Prose paragraphs here...
 
 When the Orchestrator returns L1 `lint` errors or L2 `Critic` `issues[]`:
 1. Address every reported error/issue directly in `chapters/<chapterId>.md`.
-2. Ensure every state transition, item handoff, location change, or Foreshadowing beat required by the Chapter outline is rendered explicitly in prose so the independent `Archivist` can extract verbatim `evidenceQuote`s.
+2. Ensure every state transition, item handoff, location change, or Foreshadowing thread required by the Chapter outline is rendered explicitly in prose so the independent `Archivist` can extract verbatim `evidenceQuote`s.
 3. Do not attempt to run `stage submit`, `stage commit`, or `gate approve`; return control to the Orchestrator after updating `chapters/<chapterId>.md`.

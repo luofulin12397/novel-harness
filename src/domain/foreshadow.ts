@@ -17,6 +17,7 @@ import {
 } from '../schemas/index.js';
 import {
   appendJsonl,
+  assertSafeId,
   assertValidWorkspace,
   atomicWriteJson,
   readJsonFile,
@@ -39,25 +40,6 @@ const ACTIVE_STATUSES = new Set<ForeshadowStatus>([
 
 export function hasTargetAnchor(anchor?: ForeshadowAnchor): boolean {
   return Boolean(anchor && (anchor.partId || anchor.eventId));
-}
-
-function assertSafeForeshadowId(id: string, label: string): string {
-  const trimmed = id.trim();
-  if (
-    trimmed.length === 0 ||
-    trimmed.includes('/') ||
-    trimmed.includes('\\') ||
-    trimmed.includes('..') ||
-    trimmed.includes('\0')
-  ) {
-    throw new NovelError(
-      'INVALID_ID',
-      EXIT_CLI_ARG_ERROR,
-      `Invalid ${label} "${id}": must be a non-empty identifier without path separators`,
-      { [label]: id },
-    );
-  }
-  return trimmed;
 }
 
 /**
@@ -729,7 +711,7 @@ export async function listForeshadowing(
 
   const asOfChapterId =
     options.asOfChapterId !== undefined
-      ? assertSafeForeshadowId(options.asOfChapterId, 'asOfChapterId')
+      ? assertSafeId(options.asOfChapterId, 'asOfChapterId')
       : undefined;
 
   const events = await loadForeshadowEvents(bookRoot);
@@ -774,11 +756,11 @@ export async function scheduleForeshadow(
   options: ScheduleForeshadowOptions,
 ): Promise<ScheduleForeshadowResult> {
   const bookRoot = path.resolve(options.bookRoot);
-  const foreshadowId = assertSafeForeshadowId(options.foreshadowId, 'foreshadowId');
+  const foreshadowId = assertSafeId(options.foreshadowId, 'foreshadowId');
   const partId =
-    options.partId !== undefined ? assertSafeForeshadowId(options.partId, 'partId') : undefined;
+    options.partId !== undefined ? assertSafeId(options.partId, 'partId') : undefined;
   const eventId =
-    options.eventId !== undefined ? assertSafeForeshadowId(options.eventId, 'eventId') : undefined;
+    options.eventId !== undefined ? assertSafeId(options.eventId, 'eventId') : undefined;
   const actor = options.actor ?? 'cli';
 
   if (!partId && !eventId) {
@@ -878,7 +860,7 @@ export async function demoteForeshadow(
   options: DemoteForeshadowOptions,
 ): Promise<DemoteForeshadowResult> {
   const bookRoot = path.resolve(options.bookRoot);
-  const foreshadowId = assertSafeForeshadowId(options.foreshadowId, 'foreshadowId');
+  const foreshadowId = assertSafeId(options.foreshadowId, 'foreshadowId');
   const actor = options.actor ?? 'cli';
 
   await assertValidWorkspace(bookRoot);

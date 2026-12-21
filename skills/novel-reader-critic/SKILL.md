@@ -20,7 +20,7 @@ You are the **Reader Critic** Subagent. You read a drafted **Chapter** (`chapter
 
 ## Authorized CLI Commands (Read-Only)
 
-If you need to check how a motif, character voice, or clue was previously presented to the reader:
+If you need to check how a motif, character voice, or Foreshadowing was previously presented to the reader:
 
 ```bash
 novel search --query "<phrase>" --book <path> --json

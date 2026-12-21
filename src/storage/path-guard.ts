@@ -82,3 +82,26 @@ export function toBookRelativePath(bookRoot: string, targetPath: string): string
   const safeAbs = resolveWithinBookRoot(normalizedRoot, targetPath);
   return path.relative(normalizedRoot, safeAbs).split(path.sep).join('/');
 }
+
+/**
+ * Validates that a domain identifier (chapterId, sceneId, foreshadowId, etc.)
+ * is non-empty and free of path traversal / separator characters.
+ */
+export function assertSafeId(id: string, label: string): string {
+  const trimmed = id.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed.includes('/') ||
+    trimmed.includes('\\') ||
+    trimmed.includes('..') ||
+    trimmed.includes('\0')
+  ) {
+    throw new NovelError(
+      'INVALID_ID',
+      EXIT_CLI_ARG_ERROR,
+      `Invalid ${label} "${id}": must be a non-empty identifier without path separators`,
+      { [label]: id },
+    );
+  }
+  return trimmed;
+}

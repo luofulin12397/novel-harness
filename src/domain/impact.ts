@@ -1,4 +1,3 @@
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
   type ChapterOutline,
@@ -17,15 +16,16 @@ import {
   type StateMutation,
 } from '../schemas/index.js';
 import {
+  listMarkdownFiles,
   pathExists,
   resolveWithinBookRoot,
   sha256File,
-  toBookRelativePath,
 } from '../storage/index.js';
 import {
   compareOrderKey,
   extractMutationFactKeys,
   formatFactRefKey,
+  parseCondition,
 } from './continuity.js';
 import {
   compareChapterOrder,
@@ -64,31 +64,7 @@ export interface GateDriftInspectionResult {
  * Recursively collects all Markdown files under `canon/` as sorted book-relative POSIX paths.
  */
 export async function collectCanonMarkdownFiles(bookRootInput: string): Promise<string[]> {
-  const bookRoot = path.resolve(bookRootInput);
-  const canonAbsDir = resolveWithinBookRoot(bookRoot, 'canon');
-  if (!(await pathExists(canonAbsDir))) {
-    return [];
-  }
-
-  const results: string[] = [];
-
-  async function walk(absDir: string): Promise<void> {
-    const entries = await fs.readdir(absDir, { withFileTypes: true });
-    entries.sort((a, b) => a.name.localeCompare(b.name));
-
-    for (const entry of entries) {
-      const absPath = path.join(absDir, entry.name);
-      if (entry.isDirectory()) {
-        await walk(absPath);
-      } else if (entry.isFile() && entry.name.endsWith('.md')) {
-        results.push(toBookRelativePath(bookRoot, absPath));
-      }
-    }
-  }
-
-  await walk(canonAbsDir);
-  results.sort((a, b) => a.localeCompare(b));
-  return results;
+  return listMarkdownFiles(path.resolve(bookRootInput), 'canon');
 }
 
 /**
@@ -344,66 +320,39 @@ export function extractReadSetFactKeys(ref: Pick<FactRef, 'kind' | 'entityId' | 
 
 /**
  * Extracts canonical `FactRef` keys referenced by an Event precondition expression
- * (matching the condition grammar in `continuity.ts`).
+ * (sharing `parseCondition` from `continuity.ts`).
  */
 export function extractPreconditionFactKeys(condition: string): string[] {
-  let expr = condition.trim();
-  if (expr.length === 0) return [];
-  if (expr.startsWith('!')) {
-    expr = expr.slice(1).trim();
-  }
-  if (expr.length === 0) return [];
-
-  if (expr.startsWith('reader_knows:')) {
-    const propId = expr.slice('reader_knows:'.length).trim();
-    return propId.length > 0 ? [`epistemic:reader:${propId}`] : [];
-  }
-
-  if (expr.startsWith('epistemic:')) {
-    const rest = expr.slice('epistemic:'.length);
-    const eqIdx = rest.indexOf('=');
-    const lhs = (eqIdx > 0 ? rest.slice(0, eqIdx) : rest).trim();
-    const dotIdx = lhs.indexOf('.');
-    if (dotIdx > 0) {
-      const holderId = lhs.slice(0, dotIdx);
-      const propPart = lhs.slice(dotIdx + 1);
-      if (holderId.length > 0 && propPart.length > 0) {
-        return [`epistemic:${holderId}:${propPart}`];
-      }
+  const parsed = parseCondition(condition);
+  switch (parsed.kind) {
+    case 'empty':
+    case 'invalid':
+      return [];
+    case 'reader_knows':
+      return [`epistemic:reader:${parsed.propositionId}`];
+    case 'epistemic': {
+      const propPart =
+        parsed.aboutHolderId !== undefined
+          ? `${parsed.propositionId}@${parsed.aboutHolderId}`
+          : parsed.propositionId;
+      return [`epistemic:${parsed.holderId}:${propPart}`];
     }
-    return [];
-  }
-
-  if (expr.startsWith('character:')) {
-    const rest = expr.slice('character:'.length);
-    const eqIdx = rest.indexOf('=');
-    if (eqIdx > 0) {
-      const lhs = rest.slice(0, eqIdx).trim();
-      const expected = rest.slice(eqIdx + 1).trim();
-      const dotIdx = lhs.lastIndexOf('.');
-      if (dotIdx > 0) {
-        const charId = lhs.slice(0, dotIdx);
-        const field = lhs.slice(dotIdx + 1);
-        if (field === 'has' || field === 'possessions') {
-          const keys = [`character:${charId}:possessions`];
-          if (expected.length > 0) {
-            keys.push(`item:${expected}:holder`);
-          }
-          return keys;
+    case 'character': {
+      if (parsed.field === 'has' || parsed.field === 'possessions') {
+        const keys = [`character:${parsed.characterId}:possessions`];
+        if (parsed.expectedValue.length > 0) {
+          keys.push(`item:${parsed.expectedValue}:holder`);
         }
-        if (field === 'injured' || field === 'injuries') {
-          return [`character:${charId}:injuries`];
-        }
-        return [`character:${charId}:${field}`];
+        return keys;
       }
+      if (parsed.field === 'injured' || parsed.field === 'injuries') {
+        return [`character:${parsed.characterId}:injuries`];
+      }
+      return [`character:${parsed.characterId}:${parsed.field}`];
     }
-    return [];
+    case 'world':
+      return [`world:global:${parsed.key}`];
   }
-
-  const worldExpr = expr.startsWith('world:') ? expr.slice('world:'.length) : expr;
-  const eqIdx = worldExpr.indexOf('=');
-  const key = (eqIdx > 0 ? worldExpr.slice(0, eqIdx) : worldExpr).trim();
-  return key.length > 0 ? [`world:global:${key}`] : [];
 }
 
 export interface ForeshadowChangeSummary {
