@@ -1,0 +1,46 @@
+import { Command } from 'commander';
+import { EXIT_OK, type ExitCode } from '../errors.js';
+import { registerInitCommand } from './commands/init.js';
+import { registerStatusCommand } from './commands/status.js';
+import { defaultCliIo, handleCliError, type CliIo } from './output.js';
+
+export function createProgram(io: CliIo = defaultCliIo): Command {
+  const program = new Command();
+
+  program
+    .name('novel')
+    .description('Deterministic AI CLI harness for long-form novel generation')
+    .version('0.1.0')
+    .option('--book <path>', 'Path to the Book Workspace root', process.cwd())
+    .option('--json', 'Emit machine-readable JSON output', false)
+    .configureOutput({
+      writeOut: (str) => io.stdout(str),
+      writeErr: (str) => {
+        // Suppress Commander's default error output; handleCliError formats it consistently.
+        if (!str.startsWith('error:')) {
+          io.stderr(str);
+        }
+      },
+    })
+    .exitOverride();
+
+  registerInitCommand(program, io);
+  registerStatusCommand(program, io);
+
+  return program;
+}
+
+export async function runCli(
+  argv: string[] = process.argv,
+  io: CliIo = defaultCliIo,
+): Promise<ExitCode> {
+  const jsonMode = argv.includes('--json');
+  const program = createProgram(io);
+
+  try {
+    await program.parseAsync(argv);
+    return EXIT_OK;
+  } catch (err) {
+    return handleCliError(io, jsonMode, err);
+  }
+}
