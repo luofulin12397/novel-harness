@@ -2,10 +2,10 @@ import path from 'node:path';
 import {
   ForeshadowEventSchema,
   GatesLedgerSchema,
-  type ForeshadowEvent,
   type GateRecord,
   type GateTargetType,
 } from '../schemas/index.js';
+import { replayForeshadowing } from './foreshadow.js';
 import {
   assertValidWorkspace,
   loadGenreProfile,
@@ -47,70 +47,6 @@ export interface WorkspaceStatusResult {
   stale: StaleEntry[];
   unscheduledForeshadow: UnscheduledForeshadowEntry[];
   gates: Record<string, GateRecord>;
-}
-
-function findUnscheduledForeshadowing(events: ForeshadowEvent[]): UnscheduledForeshadowEntry[] {
-  const ordered = [...events].sort((a, b) => a.seq - b.seq);
-  const state = new Map<
-    string,
-    { status: 'unscheduled' | 'scheduled' | 'closed'; chapterId: string; description: string }
-  >();
-
-  for (const ev of ordered) {
-    switch (ev.op) {
-      case 'plant': {
-        if (ev.origin === 'prose') {
-          state.set(ev.foreshadowId, {
-            status: 'unscheduled',
-            chapterId: ev.chapterId,
-            description: ev.description,
-          });
-        } else {
-          state.set(ev.foreshadowId, {
-            status: 'scheduled',
-            chapterId: ev.chapterId,
-            description: ev.description,
-          });
-        }
-        break;
-      }
-      case 'plan':
-      case 'schedule': {
-        const existing = state.get(ev.foreshadowId);
-        state.set(ev.foreshadowId, {
-          status: 'scheduled',
-          chapterId: existing?.chapterId ?? ev.chapterId,
-          description: ev.description || existing?.description || '',
-        });
-        break;
-      }
-      case 'pay_off':
-      case 'retire':
-      case 'demote_callback': {
-        const existing = state.get(ev.foreshadowId);
-        state.set(ev.foreshadowId, {
-          status: 'closed',
-          chapterId: existing?.chapterId ?? ev.chapterId,
-          description: existing?.description ?? ev.description,
-        });
-        break;
-      }
-      case 'advance':
-        break;
-    }
-  }
-
-  const unscheduled: UnscheduledForeshadowEntry[] = [];
-  for (const [foreshadowId, info] of state.entries()) {
-    if (info.status === 'unscheduled') {
-      unscheduled.push({
-        foreshadowId,
-        chapterId: info.chapterId,
-        description: info.description,
-      });
-    }
-  }
-  return unscheduled;
 }
 
 export async function getWorkspaceStatus(bookRootInput: string): Promise<WorkspaceStatusResult> {
@@ -183,7 +119,14 @@ export async function getWorkspaceStatus(bookRootInput: string): Promise<Workspa
     };
   }
 
-  const unscheduledForeshadow = findUnscheduledForeshadowing(foreshadowEvents);
+  const replayedThreads = replayForeshadowing(foreshadowEvents, { strict: false });
+  const unscheduledForeshadow: UnscheduledForeshadowEntry[] = replayedThreads
+    .filter((thread) => thread.status === 'unscheduled')
+    .map((thread) => ({
+      foreshadowId: thread.foreshadowId,
+      chapterId: thread.plantedInChapter ?? thread.lastChapterId,
+      description: thread.description,
+    }));
 
   return {
     bookPath: bookRoot,

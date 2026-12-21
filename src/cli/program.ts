@@ -1,5 +1,6 @@
 import { Command } from 'commander';
 import { EXIT_OK, type ExitCode } from '../errors.js';
+import { registerForeshadowCommand } from './commands/foreshadow.js';
 import { registerGateCommand } from './commands/gate.js';
 import { registerInitCommand } from './commands/init.js';
 import { registerOutlineCommand } from './commands/outline.js';
@@ -34,6 +35,7 @@ export function createProgram(io: CliIo = defaultCliIo): Command {
   registerGateCommand(program, io);
   registerSearchCommand(program, io);
   registerStageCommand(program, io);
+  registerForeshadowCommand(program, io);
 
   return program;
 }
