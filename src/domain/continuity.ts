@@ -1,0 +1,595 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {
+  CommittedSceneDeltaSchema,
+  type ChapterOutline,
+  type CharacterState,
+  type CommittedSceneDelta,
+  type ContinuityState,
+  type EpistemicBelief,
+  type EventOutline,
+  type FactRef,
+  type SceneDelta,
+  type StateMutation,
+  type StoryTime,
+} from '../schemas/index.js';
+import {
+  atomicWriteJson,
+  pathExists,
+  readJsonFile,
+  resolveWithinBookRoot,
+  WORKSPACE_PATHS,
+} from '../storage/index.js';
+
+export function compareOrderKey(a: string, b: string): number {
+  if (a < b) return -1;
+  if (a > b) return 1;
+  return 0;
+}
+
+export function compareStoryTime(a: StoryTime, b: StoryTime): number {
+  const keyCmp = compareOrderKey(a.orderKey, b.orderKey);
+  if (keyCmp !== 0) return keyCmp;
+  const eraCmp = compareOrderKey(a.era, b.era);
+  if (eraCmp !== 0) return eraCmp;
+  if (a.day !== b.day) return a.day - b.day;
+  return a.slot - b.slot;
+}
+
+export function sortSceneDeltasByStoryTime<T extends SceneDelta>(scenes: readonly T[]): T[] {
+  return [...scenes].sort((a, b) => {
+    const timeCmp = compareStoryTime(a.storyTime, b.storyTime);
+    if (timeCmp !== 0) return timeCmp;
+    return compareOrderKey(a.sceneId, b.sceneId);
+  });
+}
+
+export function createEmptyContinuityState(): ContinuityState {
+  return {
+    appliedSceneIds: [],
+    characters: {},
+    epistemic: {
+      beliefs: [],
+      readerKnows: [],
+    },
+    worldFacts: {},
+  };
+}
+
+function cloneContinuityState(state: ContinuityState): ContinuityState {
+  return structuredClone(state);
+}
+
+function ensureCharacter(state: ContinuityState, characterId: string): CharacterState {
+  let char = state.characters[characterId];
+  if (!char) {
+    char = {
+      alive: true,
+      status: 'active',
+      injuries: [],
+      possessions: [],
+      relationships: {},
+    };
+    state.characters[characterId] = char;
+  }
+  return char;
+}
+
+function beliefKey(holderId: string, propositionId: string, aboutHolderId?: string): string {
+  return `${holderId}::${propositionId}::${aboutHolderId ?? ''}`;
+}
+
+function applyMutationInPlace(state: ContinuityState, mutation: StateMutation): void {
+  switch (mutation.type) {
+    case 'character.location': {
+      const char = ensureCharacter(state, mutation.characterId);
+      char.location = mutation.location;
+      break;
+    }
+    case 'character.status': {
+      const char = ensureCharacter(state, mutation.characterId);
+      if (mutation.alive !== undefined) {
+        char.alive = mutation.alive;
+        if (mutation.alive === false && mutation.status === undefined) {
+          char.status = 'dead';
+        }
+      }
+      if (mutation.status !== undefined) {
+        char.status = mutation.status;
+      }
+      break;
+    }
+    case 'character.injury.add': {
+      const char = ensureCharacter(state, mutation.characterId);
+      if (!char.injuries.includes(mutation.injury)) {
+        char.injuries.push(mutation.injury);
+      }
+      break;
+    }
+    case 'character.injury.remove': {
+      const char = ensureCharacter(state, mutation.characterId);
+      char.injuries = char.injuries.filter((item) => item !== mutation.injury);
+      break;
+    }
+    case 'character.possession.add': {
+      const char = ensureCharacter(state, mutation.characterId);
+      if (!char.possessions.includes(mutation.itemId)) {
+        char.possessions.push(mutation.itemId);
+      }
+      break;
+    }
+    case 'character.possession.remove': {
+      const char = ensureCharacter(state, mutation.characterId);
+      char.possessions = char.possessions.filter((item) => item !== mutation.itemId);
+      break;
+    }
+    case 'character.relationship': {
+      const char = ensureCharacter(state, mutation.characterId);
+      char.relationships[mutation.targetId] = {
+        relation: mutation.relation,
+        ...(mutation.status !== undefined ? { status: mutation.status } : {}),
+      };
+      break;
+    }
+    case 'epistemic.belief': {
+      const targetKey = beliefKey(
+        mutation.holderId,
+        mutation.propositionId,
+        mutation.aboutHolderId,
+      );
+      const nextBelief: EpistemicBelief = {
+        holderId: mutation.holderId,
+        propositionId: mutation.propositionId,
+        stance: mutation.stance,
+        truthValue: mutation.truthValue,
+        ...(mutation.aboutHolderId !== undefined ? { aboutHolderId: mutation.aboutHolderId } : {}),
+      };
+      const idx = state.epistemic.beliefs.findIndex(
+        (b) => beliefKey(b.holderId, b.propositionId, b.aboutHolderId) === targetKey,
+      );
+      if (idx >= 0) {
+        state.epistemic.beliefs[idx] = nextBelief;
+      } else {
+        state.epistemic.beliefs.push(nextBelief);
+      }
+      break;
+    }
+    case 'epistemic.reader_knows': {
+      const knows = mutation.knows ?? true;
+      if (knows) {
+        if (!state.epistemic.readerKnows.includes(mutation.propositionId)) {
+          state.epistemic.readerKnows.push(mutation.propositionId);
+        }
+      } else {
+        state.epistemic.readerKnows = state.epistemic.readerKnows.filter(
+          (id) => id !== mutation.propositionId,
+        );
+      }
+      break;
+    }
+    case 'world.fact': {
+      state.worldFacts[mutation.key] = mutation.value;
+      break;
+    }
+  }
+}
+
+export function applySceneDelta(state: ContinuityState, scene: SceneDelta): ContinuityState {
+  const next = cloneContinuityState(state);
+  for (const mutation of scene.mutations) {
+    applyMutationInPlace(next, mutation);
+  }
+  next.appliedSceneIds.push(scene.sceneId);
+  next.asOfStoryTime = scene.storyTime.orderKey;
+  return next;
+}
+
+export interface MaterializeContinuityOptions {
+  asOfOrderKey?: string;
+  inclusive?: boolean;
+  excludeChapterId?: string;
+  excludeSceneIds?: ReadonlySet<string>;
+}
+
+export function materializeContinuityState(
+  scenes: readonly (SceneDelta | CommittedSceneDelta)[],
+  options: MaterializeContinuityOptions = {},
+): ContinuityState {
+  const inclusive = options.inclusive ?? true;
+  const filtered = scenes.filter((scene) => {
+    if (
+      options.excludeChapterId !== undefined &&
+      'chapterId' in scene &&
+      scene.chapterId === options.excludeChapterId
+    ) {
+      return false;
+    }
+    if (options.excludeSceneIds?.has(scene.sceneId)) {
+      return false;
+    }
+    if (options.asOfOrderKey !== undefined) {
+      const cmp = compareOrderKey(scene.storyTime.orderKey, options.asOfOrderKey);
+      if (inclusive ? cmp > 0 : cmp >= 0) {
+        return false;
+      }
+    }
+    return true;
+  });
+
+  const ordered = sortSceneDeltasByStoryTime(filtered);
+  const state = createEmptyContinuityState();
+
+  for (const scene of ordered) {
+    for (const mutation of scene.mutations) {
+      applyMutationInPlace(state, mutation);
+    }
+    state.appliedSceneIds.push(scene.sceneId);
+  }
+
+  if (options.asOfOrderKey !== undefined) {
+    state.asOfStoryTime = options.asOfOrderKey;
+  } else if (ordered.length > 0) {
+    state.asOfStoryTime = ordered[ordered.length - 1]?.storyTime.orderKey;
+  }
+
+  return state;
+}
+
+export function getBelief(
+  state: ContinuityState,
+  holderId: string,
+  propositionId: string,
+  aboutHolderId?: string,
+): EpistemicBelief | undefined {
+  const key = beliefKey(holderId, propositionId, aboutHolderId);
+  return state.epistemic.beliefs.find(
+    (b) => beliefKey(b.holderId, b.propositionId, b.aboutHolderId) === key,
+  );
+}
+
+export function doesReaderKnow(state: ContinuityState, propositionId: string): boolean {
+  return state.epistemic.readerKnows.includes(propositionId);
+}
+
+export function formatFactRefKey(ref: Pick<FactRef, 'kind' | 'entityId' | 'field'>): string {
+  return `${ref.kind}:${ref.entityId}:${ref.field}`;
+}
+
+export function extractMutationFactKeys(mutation: StateMutation): string[] {
+  switch (mutation.type) {
+    case 'character.location':
+      return [`character:${mutation.characterId}:location`];
+    case 'character.status': {
+      const keys: string[] = [];
+      if (mutation.alive !== undefined) {
+        keys.push(`character:${mutation.characterId}:alive`);
+      }
+      if (mutation.status !== undefined || mutation.alive === false) {
+        keys.push(`character:${mutation.characterId}:status`);
+      }
+      return keys.length > 0 ? keys : [`character:${mutation.characterId}:status`];
+    }
+    case 'character.injury.add':
+    case 'character.injury.remove':
+      return [`character:${mutation.characterId}:injuries`];
+    case 'character.possession.add':
+    case 'character.possession.remove':
+      return [
+        `character:${mutation.characterId}:possessions`,
+        `item:${mutation.itemId}:holder`,
+      ];
+    case 'character.relationship':
+      return [
+        `character:${mutation.characterId}:relationships`,
+        `relationship:${mutation.characterId}:${mutation.targetId}`,
+      ];
+    case 'epistemic.belief': {
+      const field =
+        mutation.aboutHolderId !== undefined
+          ? `${mutation.propositionId}@${mutation.aboutHolderId}`
+          : mutation.propositionId;
+      return [`epistemic:${mutation.holderId}:${field}`];
+    }
+    case 'epistemic.reader_knows':
+      return [`epistemic:reader:${mutation.propositionId}`];
+    case 'world.fact':
+      return [`world:global:${mutation.key}`];
+  }
+}
+
+function evaluatePositiveCondition(state: ContinuityState, expr: string): boolean {
+  if (expr.startsWith('reader_knows:')) {
+    const propId = expr.slice('reader_knows:'.length).trim();
+    return doesReaderKnow(state, propId);
+  }
+
+  if (expr.startsWith('epistemic:')) {
+    const rest = expr.slice('epistemic:'.length);
+    const eqIdx = rest.indexOf('=');
+    if (eqIdx > 0) {
+      const lhs = rest.slice(0, eqIdx).trim();
+      const expectedStance = rest.slice(eqIdx + 1).trim();
+      const dotIdx = lhs.indexOf('.');
+      if (dotIdx > 0) {
+        const holderId = lhs.slice(0, dotIdx);
+        const propPart = lhs.slice(dotIdx + 1);
+        const atIdx = propPart.indexOf('@');
+        const propId = atIdx >= 0 ? propPart.slice(0, atIdx) : propPart;
+        const aboutHolderId = atIdx >= 0 ? propPart.slice(atIdx + 1) : undefined;
+        const belief = getBelief(state, holderId, propId, aboutHolderId);
+        return belief?.stance === expectedStance;
+      }
+    }
+  }
+
+  if (expr.startsWith('character:')) {
+    const rest = expr.slice('character:'.length);
+    const eqIdx = rest.indexOf('=');
+    if (eqIdx > 0) {
+      const lhs = rest.slice(0, eqIdx).trim();
+      const expected = rest.slice(eqIdx + 1).trim();
+      const dotIdx = lhs.lastIndexOf('.');
+      if (dotIdx > 0) {
+        const charId = lhs.slice(0, dotIdx);
+        const field = lhs.slice(dotIdx + 1);
+        const char = state.characters[charId];
+        if (!char) {
+          return field === 'alive' && expected === 'true';
+        }
+        if (field === 'alive') {
+          return String(char.alive) === expected;
+        }
+        if (field === 'status') {
+          return char.status === expected;
+        }
+        if (field === 'location') {
+          return char.location === expected;
+        }
+        if (field === 'has' || field === 'possessions') {
+          return char.possessions.includes(expected);
+        }
+        if (field === 'injured' || field === 'injuries') {
+          return char.injuries.includes(expected);
+        }
+      }
+    }
+  }
+
+  const worldExpr = expr.startsWith('world:') ? expr.slice('world:'.length) : expr;
+  const eqIdx = worldExpr.indexOf('=');
+  if (eqIdx > 0) {
+    const key = worldExpr.slice(0, eqIdx).trim();
+    const expected = worldExpr.slice(eqIdx + 1).trim();
+    const actual = state.worldFacts[key];
+    if (actual === undefined) return false;
+    return String(actual) === expected;
+  }
+
+  return Boolean(state.worldFacts[worldExpr]);
+}
+
+export function evaluateCondition(state: ContinuityState, condition: string): boolean {
+  const trimmed = condition.trim();
+  if (trimmed.length === 0) return true;
+  if (trimmed.startsWith('!')) {
+    return !evaluatePositiveCondition(state, trimmed.slice(1).trim());
+  }
+  return evaluatePositiveCondition(state, trimmed);
+}
+
+function getChapterEventEarliestOrderKey(chapter: ChapterOutline, eventId: string): string {
+  const matching = chapter.scenes.filter((s) => s.eventId === eventId);
+  const candidates = matching.length > 0 ? matching : chapter.scenes;
+  const sorted = [...candidates].sort((a, b) => compareStoryTime(a.storyTime, b.storyTime));
+  return sorted[0]?.storyTime.orderKey ?? '';
+}
+
+export function resolveEventChapterSpan(
+  eventId: string,
+  allChapters: readonly ChapterOutline[],
+): ChapterOutline[] {
+  const participating = allChapters.filter((ch) => ch.eventIds.includes(eventId));
+  return participating.sort((a, b) => {
+    const keyA = getChapterEventEarliestOrderKey(a, eventId);
+    const keyB = getChapterEventEarliestOrderKey(b, eventId);
+    const cmp = compareOrderKey(keyA, keyB);
+    if (cmp !== 0) return cmp;
+    return compareOrderKey(a.id, b.id);
+  });
+}
+
+export interface EventConditionCheck {
+  eventId: string;
+  chapterId: string;
+  phase: 'precondition' | 'postcondition';
+  condition: string;
+  passed: boolean;
+  asOfStoryTime?: string;
+}
+
+export interface EventConditionError {
+  code: 'EVENT_NOT_FOUND' | 'EVENT_PRECONDITION_FAILED' | 'EVENT_POSTCONDITION_FAILED';
+  eventId: string;
+  chapterId: string;
+  condition?: string;
+  message: string;
+}
+
+export interface EventConditionValidationResult {
+  ok: boolean;
+  checks: EventConditionCheck[];
+  errors: EventConditionError[];
+}
+
+export function validateChapterEventConditions(params: {
+  chapterOutline: ChapterOutline;
+  chapterScenes: readonly SceneDelta[];
+  allChapters: readonly ChapterOutline[];
+  events: ReadonlyMap<string, EventOutline>;
+  committedScenes: readonly CommittedSceneDelta[];
+}): EventConditionValidationResult {
+  const { chapterOutline, chapterScenes, allChapters, events, committedScenes } = params;
+  const checks: EventConditionCheck[] = [];
+  const errors: EventConditionError[] = [];
+
+  const outlineSceneEventMap = new Map<string, string>();
+  for (const s of chapterOutline.scenes) {
+    if (s.eventId) {
+      outlineSceneEventMap.set(s.id, s.eventId);
+    }
+  }
+
+  for (const eventId of chapterOutline.eventIds) {
+    const eventOutline = events.get(eventId);
+    if (!eventOutline) {
+      errors.push({
+        code: 'EVENT_NOT_FOUND',
+        eventId,
+        chapterId: chapterOutline.id,
+        message: `Event "${eventId}" referenced by Chapter "${chapterOutline.id}" was not found`,
+      });
+      continue;
+    }
+
+    const span = resolveEventChapterSpan(eventId, allChapters);
+    const isFirstChapter = span[0]?.id === chapterOutline.id;
+    const isFinalChapter = span[span.length - 1]?.id === chapterOutline.id;
+
+    // Identify scenes belonging to this event inside this chapter.
+    let eventScenes = chapterScenes.filter((s) => {
+      const tagged = s.eventId ?? outlineSceneEventMap.get(s.sceneId);
+      return tagged === eventId;
+    });
+    if (eventScenes.length === 0) {
+      eventScenes = [...chapterScenes];
+    }
+    const orderedEventScenes = sortSceneDeltasByStoryTime(eventScenes);
+    const earliestOrderKey = orderedEventScenes[0]?.storyTime.orderKey;
+    const latestOrderKey = orderedEventScenes[orderedEventScenes.length - 1]?.storyTime.orderKey;
+
+    if (isFirstChapter && eventOutline.preconditions.length > 0) {
+      // Combine committed scenes (excluding current chapter) + any scenes in current chapter strictly before earliestOrderKey.
+      const priorSameChapterScenes =
+        earliestOrderKey !== undefined
+          ? chapterScenes.filter(
+              (s) => compareOrderKey(s.storyTime.orderKey, earliestOrderKey) < 0,
+            )
+          : [];
+      const combinedBefore: Array<SceneDelta | CommittedSceneDelta> = [
+        ...committedScenes.filter((s) => s.chapterId !== chapterOutline.id),
+        ...priorSameChapterScenes,
+      ];
+      const stateBefore = materializeContinuityState(combinedBefore, {
+        ...(earliestOrderKey !== undefined ? { asOfOrderKey: earliestOrderKey } : {}),
+        inclusive: false,
+      });
+
+      for (const condition of eventOutline.preconditions) {
+        const passed = evaluateCondition(stateBefore, condition);
+        checks.push({
+          eventId,
+          chapterId: chapterOutline.id,
+          phase: 'precondition',
+          condition,
+          passed,
+          ...(earliestOrderKey !== undefined ? { asOfStoryTime: earliestOrderKey } : {}),
+        });
+        if (!passed) {
+          errors.push({
+            code: 'EVENT_PRECONDITION_FAILED',
+            eventId,
+            chapterId: chapterOutline.id,
+            condition,
+            message: `Event "${eventId}" precondition "${condition}" failed before Chapter "${chapterOutline.id}"`,
+          });
+        }
+      }
+    }
+
+    if (isFinalChapter && eventOutline.postconditions.length > 0) {
+      const combinedAfter: Array<SceneDelta | CommittedSceneDelta> = [
+        ...committedScenes.filter((s) => s.chapterId !== chapterOutline.id),
+        ...chapterScenes,
+      ];
+      const stateAfter = materializeContinuityState(combinedAfter, {
+        ...(latestOrderKey !== undefined ? { asOfOrderKey: latestOrderKey } : {}),
+        inclusive: true,
+      });
+
+      for (const condition of eventOutline.postconditions) {
+        const passed = evaluateCondition(stateAfter, condition);
+        checks.push({
+          eventId,
+          chapterId: chapterOutline.id,
+          phase: 'postcondition',
+          condition,
+          passed,
+          ...(latestOrderKey !== undefined ? { asOfStoryTime: latestOrderKey } : {}),
+        });
+        if (!passed) {
+          errors.push({
+            code: 'EVENT_POSTCONDITION_FAILED',
+            eventId,
+            chapterId: chapterOutline.id,
+            condition,
+            message: `Event "${eventId}" postcondition "${condition}" failed after Chapter "${chapterOutline.id}"`,
+          });
+        }
+      }
+    }
+  }
+
+  return {
+    ok: errors.length === 0,
+    checks,
+    errors,
+  };
+}
+
+export async function loadCommittedSceneDeltas(bookRootInput: string): Promise<CommittedSceneDelta[]> {
+  const bookRoot = path.resolve(bookRootInput);
+  const scenesDir = resolveWithinBookRoot(bookRoot, WORKSPACE_PATHS.scenesStateDir);
+  if (!(await pathExists(scenesDir))) {
+    return [];
+  }
+
+  const entries = await fs.readdir(scenesDir, { withFileTypes: true });
+  const jsonFiles = entries
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.json'))
+    .map((entry) => entry.name)
+    .sort((a, b) => a.localeCompare(b));
+
+  const scenes: CommittedSceneDelta[] = [];
+  for (const name of jsonFiles) {
+    const filePath = resolveWithinBookRoot(bookRoot, path.posix.join(WORKSPACE_PATHS.scenesStateDir, name));
+    const scene = await readJsonFile(filePath, CommittedSceneDeltaSchema);
+    scenes.push(scene);
+  }
+
+  return sortSceneDeltasByStoryTime(scenes);
+}
+
+export async function materializeWorkspaceContinuityState(
+  bookRootInput: string,
+  options: MaterializeContinuityOptions = {},
+): Promise<ContinuityState> {
+  const scenes = await loadCommittedSceneDeltas(bookRootInput);
+  return materializeContinuityState(scenes, options);
+}
+
+function sanitizeSnapshotName(name: string): string {
+  return name.replace(/[^a-zA-Z0-9._-]/g, '_');
+}
+
+export async function writeMaterializedSnapshot(
+  bookRootInput: string,
+  state: ContinuityState,
+  snapshotName = 'latest',
+): Promise<string> {
+  const bookRoot = path.resolve(bookRootInput);
+  const safeName = sanitizeSnapshotName(snapshotName);
+  const relPath = path.posix.join(WORKSPACE_PATHS.materializedStateDir, `${safeName}.json`);
+  const absPath = resolveWithinBookRoot(bookRoot, relPath);
+  await atomicWriteJson(absPath, state);
+  return relPath;
+}

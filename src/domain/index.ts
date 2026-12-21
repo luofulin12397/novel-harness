@@ -5,3 +5,5 @@ export * from './outline.js';
 export * from './gates.js';
 export * from './canon.js';
 export * from './search.js';
+export * from './continuity.js';
+export * from './staging.js';

@@ -4,5 +4,6 @@ export * from './outline.js';
 export * from './canon.js';
 export * from './gate.js';
 export * from './foreshadow.js';
+export * from './state.js';
 export * from './audit.js';
 export * from './summaries.js';
