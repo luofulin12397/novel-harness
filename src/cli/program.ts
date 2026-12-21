@@ -1,6 +1,8 @@
 import { Command } from 'commander';
 import { EXIT_OK, type ExitCode } from '../errors.js';
+import { registerGateCommand } from './commands/gate.js';
 import { registerInitCommand } from './commands/init.js';
+import { registerOutlineCommand } from './commands/outline.js';
 import { registerStatusCommand } from './commands/status.js';
 import { defaultCliIo, handleCliError, type CliIo } from './output.js';
 
@@ -26,6 +28,8 @@ export function createProgram(io: CliIo = defaultCliIo): Command {
 
   registerInitCommand(program, io);
   registerStatusCommand(program, io);
+  registerOutlineCommand(program, io);
+  registerGateCommand(program, io);
 
   return program;
 }
