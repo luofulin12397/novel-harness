@@ -1,0 +1,502 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {
+  EXIT_CLI_ARG_ERROR,
+  isNovelError,
+  NovelError,
+} from '../errors.js';
+import {
+  StateDeltaSchema,
+  type ChapterOutline,
+  type EventOutline,
+  type StateDelta,
+} from '../schemas/index.js';
+import {
+  assertValidWorkspace,
+  loadGenreProfile,
+  parseMarkdownWithFrontmatter,
+  pathExists,
+  resolveWithinBookRoot,
+  sha256File,
+  WORKSPACE_PATHS,
+} from '../storage/index.js';
+import { buildEntityTermRegex } from './canon.js';
+import {
+  loadCommittedSceneDeltas,
+  resolveEventChapterSpan,
+  validateChapterEventConditions,
+} from './continuity.js';
+import { filterBlockingDirtyEntries } from './context-pack.js';
+import {
+  compareChapterOrder,
+  loadForeshadowEvents,
+  planChapterForeshadowCommit,
+  replayForeshadowing,
+} from './foreshadow.js';
+import { formatZodPath, loadAndValidateOutline } from './outline.js';
+import { getStagingDeltaRelPath, verifyDeltaEvidenceQuotes } from './staging.js';
+import { getWorkspaceStatus } from './status.js';
+
+const CJK_WORD_CHAR_REGEX =
+  /[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\u3040-\u309F\u30A0-\u30FF\uAC00-\uD7AF]/g;
+const LATIN_WORD_REGEX = /[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*/g;
+
+/**
+ * Counts prose length in mixed CJK/Latin text:
+ * - Each CJK character (Han / Hiragana / Katakana / Hangul) counts as 1 word.
+ * - Each contiguous Latin/numeric word counts as 1 word.
+ */
+export function countProseWords(text: string): number {
+  const cjkMatches = text.match(CJK_WORD_CHAR_REGEX);
+  const cjkCount = cjkMatches ? cjkMatches.length : 0;
+  const withoutCjk = text.replace(CJK_WORD_CHAR_REGEX, ' ');
+  const latinMatches = withoutCjk.match(LATIN_WORD_REGEX);
+  const latinCount = latinMatches ? latinMatches.length : 0;
+  return cjkCount + latinCount;
+}
+
+function countPhraseOccurrences(text: string, phrase: string): number {
+  const trimmed = phrase.trim();
+  if (trimmed.length === 0) return 0;
+  const baseRegex = buildEntityTermRegex(trimmed);
+  const globalRegex = new RegExp(baseRegex.source, 'gi');
+  const matches = text.match(globalRegex);
+  return matches ? matches.length : 0;
+}
+
+function assertSafeChapterId(chapterId: string): string {
+  const trimmed = chapterId.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed.includes('/') ||
+    trimmed.includes('\\') ||
+    trimmed.includes('..') ||
+    trimmed.includes('\0')
+  ) {
+    throw new NovelError(
+      'INVALID_ID',
+      EXIT_CLI_ARG_ERROR,
+      `Invalid chapterId "${chapterId}": must be a non-empty identifier without path separators`,
+      { chapterId },
+    );
+  }
+  return trimmed;
+}
+
+export interface LintIssue {
+  code: string;
+  path?: string;
+  message: string;
+  details?: unknown;
+}
+
+export interface LintChapterOptions {
+  chapterId: string;
+}
+
+export interface LintChapterResult {
+  ok: boolean;
+  chapterId: string;
+  wordCount: number;
+  targetWords: [number, number];
+  errors: LintIssue[];
+  warnings: LintIssue[];
+}
+
+/**
+ * Deterministic L1 Lint Gate for a Chapter:
+ * 1. Chapter prose existence & word-count bounds from GenreProfile (CJK chars + Latin words).
+ * 2. Taboo words (`forbiddenWords`) and AI cliché density rules from GenreProfile.
+ * 3. Staging State Delta schema & verbatim `evidenceQuote` presence in `chapters/<chapterId>.md`.
+ * 4. Event entry/exit preconditions/postconditions (respecting M:N chapter spans).
+ * 5. Foreshadowing Event/Part-anchor deadlines and `orphaned` detection (previewing staged ops).
+ * 6. SHA-256 hash freshness of chapter prose & required upstream artifacts.
+ */
+export async function lintChapter(
+  bookRootInput: string,
+  options: LintChapterOptions,
+): Promise<LintChapterResult> {
+  const bookRoot = path.resolve(bookRootInput);
+  const chapterId = assertSafeChapterId(options.chapterId);
+
+  const bookConfig = await assertValidWorkspace(bookRoot);
+  const genreProfile = await loadGenreProfile(bookRoot, bookConfig.profile);
+
+  const errors: LintIssue[] = [];
+  const warnings: LintIssue[] = [];
+
+  const targetWords: [number, number] = [...genreProfile.pacing.targetWords] as [number, number];
+  const [minWords, maxWords] = targetWords;
+
+  // --- 1. Chapter prose existence & word-count bounds ---
+  const chapterRelPath = path.posix.join(WORKSPACE_PATHS.chaptersDir, `${chapterId}.md`);
+  const chapterAbsPath = resolveWithinBookRoot(bookRoot, chapterRelPath);
+  let proseBody: string | undefined;
+  let wordCount = 0;
+
+  if (!(await pathExists(chapterAbsPath))) {
+    errors.push({
+      code: 'CHAPTER_PROSE_NOT_FOUND',
+      path: chapterRelPath,
+      message: `Chapter prose file "${chapterRelPath}" does not exist`,
+    });
+  } else {
+    const rawProse = await fs.readFile(chapterAbsPath, 'utf8');
+    const parsedProse = parseMarkdownWithFrontmatter(rawProse, undefined, chapterRelPath);
+    proseBody = parsedProse.body;
+    wordCount = countProseWords(proseBody);
+
+    if (wordCount < minWords) {
+      errors.push({
+        code: 'WORD_COUNT_TOO_LOW',
+        path: chapterRelPath,
+        message: `Chapter "${chapterId}" word count (${wordCount}) is below GenreProfile minimum (${minWords})`,
+        details: { wordCount, minWords, maxWords },
+      });
+    } else if (wordCount > maxWords) {
+      errors.push({
+        code: 'WORD_COUNT_TOO_HIGH',
+        path: chapterRelPath,
+        message: `Chapter "${chapterId}" word count (${wordCount}) exceeds GenreProfile maximum (${maxWords})`,
+        details: { wordCount, minWords, maxWords },
+      });
+    }
+
+    // --- 2. Taboo words & AI cliché density rules ---
+    for (const forbidden of genreProfile.style.forbiddenWords) {
+      const count = countPhraseOccurrences(proseBody, forbidden);
+      if (count > 0) {
+        errors.push({
+          code: 'FORBIDDEN_WORD_FOUND',
+          path: chapterRelPath,
+          message: `Forbidden word "${forbidden}" found ${count} time(s) in "${chapterRelPath}"`,
+          details: { word: forbidden, count },
+        });
+      }
+    }
+
+    const maxClicheDensity = genreProfile.style.aiClicheMaxDensity;
+    for (const cliche of genreProfile.style.aiCliches) {
+      const count = countPhraseOccurrences(proseBody, cliche);
+      if (count > maxClicheDensity) {
+        errors.push({
+          code: 'AI_CLICHE_DENSITY',
+          path: chapterRelPath,
+          message: `AI cliché "${cliche}" appeared ${count} time(s), exceeding max density ${maxClicheDensity}`,
+          details: { cliche, count, maxDensity: maxClicheDensity },
+        });
+      } else if (count > 0) {
+        warnings.push({
+          code: 'AI_CLICHE_DETECTED',
+          path: chapterRelPath,
+          message: `AI cliché "${cliche}" appeared ${count} time(s) (within max density ${maxClicheDensity})`,
+          details: { cliche, count, maxDensity: maxClicheDensity },
+        });
+      }
+    }
+  }
+
+  // --- 3. Staging State Delta schema & verbatim evidenceQuote presence ---
+  const stagingRelPath = getStagingDeltaRelPath(chapterId);
+  const stagingAbsPath = resolveWithinBookRoot(bookRoot, stagingRelPath);
+  let stagedDelta: StateDelta | undefined;
+
+  if (!(await pathExists(stagingAbsPath))) {
+    errors.push({
+      code: 'STAGING_DELTA_NOT_FOUND',
+      path: stagingRelPath,
+      message: `Staging State Delta "${stagingRelPath}" does not exist; run "novel stage submit" first`,
+    });
+  } else {
+    let rawJson: unknown;
+    try {
+      const rawText = await fs.readFile(stagingAbsPath, 'utf8');
+      rawJson = JSON.parse(rawText);
+    } catch (err) {
+      errors.push({
+        code: 'STAGING_DELTA_INVALID_JSON',
+        path: stagingRelPath,
+        message: `Staging State Delta "${stagingRelPath}" contains invalid JSON: ${(err as Error).message}`,
+      });
+    }
+
+    if (rawJson !== undefined) {
+      const parsed = StateDeltaSchema.safeParse(rawJson);
+      if (!parsed.success) {
+        for (const issue of parsed.error.issues) {
+          errors.push({
+            code: 'STAGING_DELTA_INVALID_SCHEMA',
+            path: formatZodPath(issue.path) || stagingRelPath,
+            message: `Staging State Delta schema error: ${issue.message}`,
+          });
+        }
+      } else {
+        stagedDelta = parsed.data;
+        if (stagedDelta.chapterId !== chapterId) {
+          errors.push({
+            code: 'STAGING_CHAPTER_ID_MISMATCH',
+            path: 'chapterId',
+            message: `Staging State Delta chapterId "${stagedDelta.chapterId}" does not match "${chapterId}"`,
+          });
+        }
+
+        if (proseBody !== undefined) {
+          const quoteErrors = verifyDeltaEvidenceQuotes(stagedDelta, proseBody, chapterRelPath);
+          for (const qe of quoteErrors) {
+            errors.push({
+              code: qe.code,
+              path: qe.path,
+              message: qe.message,
+              details: { quote: qe.quote },
+            });
+          }
+        }
+      }
+    }
+  }
+
+  // Load outline for Event condition checks, Foreshadowing deadline checks, and upstream dirty filtering.
+  const { loaded } = await loadAndValidateOutline(bookRoot, 'chapter');
+  const chapterDoc = loaded.chapters.get(chapterId);
+  const allChapters: ChapterOutline[] = Array.from(loaded.chapters.values()).map((d) => d.data);
+  const eventsMap = new Map<string, EventOutline>(
+    Array.from(loaded.events.entries()).map(([id, doc]) => [id, doc.data]),
+  );
+  const chapterOrder = Array.from(loaded.chapters.keys()).sort((a, b) => compareChapterOrder(a, b));
+  const chapterEventIds = new Set<string>(chapterDoc?.data.eventIds ?? []);
+  const chapterPartIds = new Set<string>();
+  for (const evId of chapterEventIds) {
+    const ev = eventsMap.get(evId);
+    if (ev) chapterPartIds.add(ev.partId);
+  }
+
+  // --- 4. Event entry/exit preconditions/postconditions (respecting M:N chapter spans) ---
+  if (chapterDoc && stagedDelta) {
+    const committedScenes = await loadCommittedSceneDeltas(bookRoot);
+    const condResult = validateChapterEventConditions({
+      chapterOutline: chapterDoc.data,
+      chapterScenes: stagedDelta.sceneDeltas,
+      allChapters,
+      events: eventsMap,
+      committedScenes,
+    });
+    for (const condErr of condResult.errors) {
+      errors.push({
+        code: condErr.code,
+        path: `events.${condErr.eventId}`,
+        message: condErr.message,
+        details: condErr,
+      });
+    }
+  }
+
+  // --- 5. Foreshadowing Event/Part-anchor deadlines & orphaned detection (previewing staged ops) ---
+  const existingForeshadowEvents = await loadForeshadowEvents(bookRoot);
+  let previewEvents = existingForeshadowEvents;
+  let stagedPlanRetractedIds = new Set<string>();
+
+  if (stagedDelta) {
+    try {
+      const plan = await planChapterForeshadowCommit({
+        bookRoot,
+        chapterId,
+        delta: stagedDelta,
+        now: new Date().toISOString(),
+      });
+      previewEvents = [...existingForeshadowEvents, ...plan.eventsToAppend];
+      stagedPlanRetractedIds = new Set(
+        plan.eventsToAppend
+          .filter((ev) => ev.op === 'retract')
+          .map((ev) => ev.foreshadowId),
+      );
+    } catch (err) {
+      if (isNovelError(err) && err.code === 'ILLEGAL_FORESHADOW_TRANSITION') {
+        const details = err.details as { foreshadowId?: string; op?: string } | undefined;
+        const fid = details?.foreshadowId;
+        const hadRetractedPlant =
+          fid !== undefined &&
+          existingForeshadowEvents.some(
+            (ev) => ev.foreshadowId === fid && ev.op === 'retract' && ev.retractedOp === 'plant',
+          );
+        const opIdx =
+          fid !== undefined
+            ? stagedDelta.foreshadowOps.findIndex((op) => op.foreshadowId === fid)
+            : -1;
+        const issuePath = opIdx >= 0 ? `foreshadowOps[${opIdx}]` : 'foreshadowOps';
+
+        errors.push({
+          code: hadRetractedPlant ? 'FORESHADOW_ORPHANED' : 'ILLEGAL_FORESHADOW_TRANSITION',
+          path: issuePath,
+          message: hadRetractedPlant
+            ? `Foreshadowing "${fid}" cannot be paid off because its planted setup was removed in an upstream rewrite`
+            : err.message,
+          details: err.details,
+        });
+      } else {
+        throw err;
+      }
+    }
+  }
+
+  const previewThreads = replayForeshadowing(previewEvents, {
+    strict: false,
+    includeRetracted: false,
+  });
+
+  const stagedForeshadowIds = new Set<string>(
+    stagedDelta?.foreshadowOps.map((op) => op.foreshadowId) ?? [],
+  );
+
+  for (const thread of previewThreads) {
+    // 5a. Orphaned thread detection
+    if (thread.status === 'orphaned') {
+      const relevantToChapter =
+        thread.paidOffInChapter === chapterId ||
+        thread.lastChapterId === chapterId ||
+        stagedForeshadowIds.has(thread.foreshadowId) ||
+        stagedPlanRetractedIds.has(thread.foreshadowId);
+
+      if (relevantToChapter) {
+        errors.push({
+          code: 'FORESHADOW_ORPHANED',
+          path: `foreshadow.${thread.foreshadowId}`,
+          message:
+            thread.orphanedReason ??
+            `Foreshadowing "${thread.foreshadowId}" is orphaned: its planted setup was removed while payoff remains`,
+          details: {
+            foreshadowId: thread.foreshadowId,
+            paidOffInChapter: thread.paidOffInChapter,
+          },
+        });
+      }
+      continue;
+    }
+
+    // 5b. Unscheduled prose discovery warning
+    if (thread.status === 'unscheduled' && stagedForeshadowIds.has(thread.foreshadowId)) {
+      warnings.push({
+        code: 'FORESHADOW_UNSCHEDULED',
+        path: `foreshadow.${thread.foreshadowId}`,
+        message: `Foreshadowing "${thread.foreshadowId}" was discovered in prose as "unscheduled"; schedule it to an Event/Part or demote it to a Callback at the next planning Gate`,
+        details: { foreshadowId: thread.foreshadowId },
+      });
+    }
+
+    // 5c. Event-anchor and Part-anchor deadline checks for still-active threads
+    if (!thread.isActive || !thread.targetAnchor) {
+      continue;
+    }
+
+    if (thread.targetAnchor.eventId !== undefined) {
+      const anchorEventId = thread.targetAnchor.eventId;
+      const span = resolveEventChapterSpan(anchorEventId, allChapters);
+      const deadlineChapter = span[span.length - 1]?.id;
+      if (
+        deadlineChapter !== undefined &&
+        compareChapterOrder(deadlineChapter, chapterId, chapterOrder) <= 0
+      ) {
+        errors.push({
+          code: 'FORESHADOW_DEADLINE_MISSED',
+          path: `foreshadow.${thread.foreshadowId}`,
+          message: `Foreshadowing "${thread.foreshadowId}" anchored to Event "${anchorEventId}" missed its payoff deadline at Chapter "${deadlineChapter}" (status="${thread.status}")`,
+          details: {
+            foreshadowId: thread.foreshadowId,
+            eventId: anchorEventId,
+            deadlineChapter,
+            status: thread.status,
+          },
+        });
+      }
+    } else if (thread.targetAnchor.partId !== undefined) {
+      const anchorPartId = thread.targetAnchor.partId;
+      const partEventIds = new Set<string>(
+        Array.from(eventsMap.values())
+          .filter((ev) => ev.partId === anchorPartId)
+          .map((ev) => ev.id),
+      );
+      const partChapters = allChapters
+        .filter((ch) => ch.eventIds.some((eid) => partEventIds.has(eid)))
+        .map((ch) => ch.id)
+        .sort((a, b) => compareChapterOrder(a, b, chapterOrder));
+      const deadlineChapter = partChapters[partChapters.length - 1];
+      if (
+        deadlineChapter !== undefined &&
+        compareChapterOrder(deadlineChapter, chapterId, chapterOrder) <= 0
+      ) {
+        errors.push({
+          code: 'FORESHADOW_DEADLINE_MISSED',
+          path: `foreshadow.${thread.foreshadowId}`,
+          message: `Foreshadowing "${thread.foreshadowId}" anchored to Part "${anchorPartId}" missed its payoff deadline at Chapter "${deadlineChapter}" (status="${thread.status}")`,
+          details: {
+            foreshadowId: thread.foreshadowId,
+            partId: anchorPartId,
+            deadlineChapter,
+            status: thread.status,
+          },
+        });
+      }
+    }
+  }
+
+  // --- 6. SHA-256 hash freshness of chapter prose & upstream artifacts ---
+  if (stagedDelta) {
+    if (!stagedDelta.sourceHashes[chapterRelPath]) {
+      errors.push({
+        code: 'SOURCE_HASH_MISSING',
+        path: chapterRelPath,
+        message: `Staging State Delta is missing SHA-256 source hash for "${chapterRelPath}"`,
+      });
+    }
+
+    for (const [relFile, expectedHash] of Object.entries(stagedDelta.sourceHashes)) {
+      const absFile = resolveWithinBookRoot(bookRoot, relFile);
+      if (!(await pathExists(absFile))) {
+        errors.push({
+          code: 'SOURCE_HASH_STALE',
+          path: relFile,
+          message: `Source file "${relFile}" recorded in Staging State Delta no longer exists`,
+          details: { file: relFile, expectedHash },
+        });
+        continue;
+      }
+
+      const actualHash = await sha256File(absFile);
+      if (actualHash !== expectedHash) {
+        errors.push({
+          code: 'SOURCE_HASH_STALE',
+          path: relFile,
+          message: `Source file "${relFile}" was modified after Staging State Delta was submitted (SHA-256 mismatch)`,
+          details: { file: relFile, expectedHash, actualHash },
+        });
+      }
+    }
+  }
+
+  const status = await getWorkspaceStatus(bookRoot);
+  const blockingDirty = filterBlockingDirtyEntries(status.dirty, {
+    chapterId,
+    chapterOrder,
+    chapterEventIds,
+    chapterPartIds,
+  });
+
+  for (const dirtyEntry of blockingDirty) {
+    errors.push({
+      code: 'UPSTREAM_HASH_DIRTY',
+      path: dirtyEntry.file ?? dirtyEntry.targetId,
+      message: dirtyEntry.file
+        ? `Upstream artifact "${dirtyEntry.targetId}" (${dirtyEntry.file}) is dirty (${dirtyEntry.reason})`
+        : `Upstream artifact "${dirtyEntry.targetId}" is dirty (${dirtyEntry.reason})`,
+      details: dirtyEntry,
+    });
+  }
+
+  return {
+    ok: errors.length === 0,
+    chapterId,
+    wordCount,
+    targetWords,
+    errors,
+    warnings,
+  };
+}

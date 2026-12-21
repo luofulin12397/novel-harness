@@ -1,0 +1,65 @@
+import type { Command } from 'commander';
+import { lintChapter } from '../../domain/index.js';
+import { EXIT_VALIDATION_ERROR } from '../../errors.js';
+import {
+  CliHandledError,
+  writeSuccess,
+  type CliIo,
+  type GlobalCliOptions,
+} from '../output.js';
+
+interface LintCliOptions {
+  chapter: string;
+}
+
+export function registerLintCommand(program: Command, io: CliIo): void {
+  program
+    .command('lint')
+    .description('Run deterministic L1 Lint Gate on a Chapter (word count, style rules, Staging Delta, evidenceQuote, Event conditions, Foreshadowing, SHA-256 freshness)')
+    .requiredOption('--chapter <id>', 'Target Chapter ID (e.g. ch-003)')
+    .action(async (options: LintCliOptions, cmd: Command) => {
+      const globals = cmd.optsWithGlobals<GlobalCliOptions>();
+      const bookRoot = globals.book ?? process.cwd();
+      const jsonMode = Boolean(globals.json);
+
+      const result = await lintChapter(bookRoot, {
+        chapterId: options.chapter,
+      });
+
+      if (result.ok) {
+        writeSuccess(io, jsonMode, result, (res) => {
+          const lines = [
+            `L1 Lint passed for Chapter ${res.chapterId} (words: ${res.wordCount}, target: ${res.targetWords[0]}..${res.targetWords[1]}).`,
+          ];
+          if (res.warnings.length > 0) {
+            lines.push(`Warnings (${res.warnings.length}):`);
+            for (const w of res.warnings) {
+              const loc = w.path ? `${w.path}: ` : '';
+              lines.push(`  - [${w.code}] ${loc}${w.message}`);
+            }
+          }
+          return lines.join('\n');
+        });
+        return;
+      }
+
+      if (jsonMode) {
+        io.stdout(`${JSON.stringify(result, null, 2)}\n`);
+      } else {
+        const lines = [
+          `L1 Lint failed for Chapter ${result.chapterId} with ${result.errors.length} error(s) and ${result.warnings.length} warning(s):`,
+          ...result.errors.map((err) => {
+            const loc = err.path ? `${err.path}: ` : '';
+            return `  - [ERROR:${err.code}] ${loc}${err.message}`;
+          }),
+          ...result.warnings.map((w) => {
+            const loc = w.path ? `${w.path}: ` : '';
+            return `  - [WARN:${w.code}] ${loc}${w.message}`;
+          }),
+        ];
+        io.stderr(`${lines.join('\n')}\n`);
+      }
+
+      throw new CliHandledError(EXIT_VALIDATION_ERROR);
+    });
+}
