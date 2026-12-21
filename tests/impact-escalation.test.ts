@@ -70,6 +70,20 @@ async function writeJson(filePath: string, data: unknown): Promise<void> {
   await fs.writeFile(filePath, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
 }
 
+async function writePassingCriticReport(bookRoot: string, chapterId: string): Promise<string> {
+  const reportPath = path.join(bookRoot, `${chapterId}-critic-pass.json`);
+  await writeJson(reportPath, {
+    chapterId,
+    passed: true,
+    deltaAuditPassed: true,
+    critics: [
+      { critic: 'consistency', passed: true, issues: [] },
+      { critic: 'reader', passed: true, issues: [] },
+    ],
+  } satisfies CriticReport);
+  return reportPath;
+}
+
 async function updateBookGateConfig(
   bookRoot: string,
   patch: Partial<{ chapterDraft: 'manual' | 'auto' | 'escalate_only'; maxCriticRetries: number }>,
@@ -85,7 +99,18 @@ async function updateBookGateConfig(
   await fs.writeFile(configPath, stringifyYaml(parsed), 'utf8');
 }
 
-async function seedFiveChapterWorkspace(bookRoot: string): Promise<void> {
+async function seedFiveChapterWorkspace(
+  bookRoot: string,
+  options: { approveBook?: boolean } = {},
+): Promise<void> {
+  const profilePath = path.join(bookRoot, WORKSPACE_PATHS.defaultProfile);
+  const profileRaw = await fs.readFile(profilePath, 'utf8');
+  await fs.writeFile(
+    profilePath,
+    profileRaw.replace(/targetWords:\s*\n\s*-\s*\d+\s*\n\s*-\s*\d+/, 'targetWords:\n    - 1\n    - 5000'),
+    'utf8',
+  );
+
   await writeMd(
     bookRoot,
     'canon/axioms/no-teleport.md',
@@ -201,6 +226,16 @@ async function seedFiveChapterWorkspace(bookRoot: string): Promise<void> {
       `# Chapter ${i}\n`,
     );
   }
+
+  if (options.approveBook) {
+    const approveBookRes = await runCli(
+      ['node', 'novel', '--book', bookRoot, '--json', 'gate', 'approve', '--target', 'book'],
+      createMemoryIo().io,
+    );
+    if (approveBookRes !== EXIT_OK) {
+      throw new Error(`Failed to approve book outline in seedFiveChapterWorkspace (exit ${approveBookRes})`);
+    }
+  }
 }
 
 afterEach(async () => {
@@ -304,9 +339,6 @@ describe('Impact Analysis, Hybrid-Edit Drift & Critic Escalation Gate (Ticket 07
       sourceHashes: {},
     } satisfies StateDelta);
 
-    await stageSubmit({ bookRoot, chapterId: 'ch-001', deltaFilePath: delta1Path });
-    await stageCommit({ bookRoot, chapterId: 'ch-001' });
-
     const approveBookIo = createMemoryIo();
     expect(
       await runCli(
@@ -314,6 +346,13 @@ describe('Impact Analysis, Hybrid-Edit Drift & Critic Escalation Gate (Ticket 07
         approveBookIo.io,
       ),
     ).toBe(EXIT_OK);
+
+    await stageSubmit({ bookRoot, chapterId: 'ch-001', deltaFilePath: delta1Path });
+    await stageCommit({
+      bookRoot,
+      chapterId: 'ch-001',
+      criticReportPath: await writePassingCriticReport(bookRoot, 'ch-001'),
+    });
 
     const approveIo = createMemoryIo();
     expect(
@@ -360,7 +399,11 @@ describe('Impact Analysis, Hybrid-Edit Drift & Critic Escalation Gate (Ticket 07
 
     // Re-staging and re-committing ch-001 clears dirty and unblocks ch-002 context build.
     await stageSubmit({ bookRoot, chapterId: 'ch-001', deltaFilePath: delta1Path });
-    await stageCommit({ bookRoot, chapterId: 'ch-001' });
+    await stageCommit({
+      bookRoot,
+      chapterId: 'ch-001',
+      criticReportPath: await writePassingCriticReport(bookRoot, 'ch-001'),
+    });
 
     const buildUnblockedIo = createMemoryIo();
     expect(
@@ -452,7 +495,7 @@ describe('Impact Analysis, Hybrid-Edit Drift & Critic Escalation Gate (Ticket 07
   it('propagates minimal stale invalidation on upstream recommit (Read-Set, Event preconditions, Foreshadowing) while sparing unrelated chapters', async () => {
     const bookRoot = await makeTempDir();
     await initBookWorkspace({ bookRoot, title: 'Minimal Stale Propagation' });
-    await seedFiveChapterWorkspace(bookRoot);
+    await seedFiveChapterWorkspace(bookRoot, { approveBook: true });
 
     // Chapter 1: sets location=loc:pier-nine, adds item:bronze_bell, plants fs-001.
     await writeMd(
@@ -648,7 +691,11 @@ describe('Impact Analysis, Hybrid-Edit Drift & Critic Escalation Gate (Ticket 07
 
     for (const [chId, deltaFile] of deltas) {
       await stageSubmit({ bookRoot, chapterId: chId, deltaFilePath: deltaFile });
-      await stageCommit({ bookRoot, chapterId: chId });
+      await stageCommit({
+        bookRoot,
+        chapterId: chId,
+        criticReportPath: await writePassingCriticReport(bookRoot, chId),
+      });
       expect(
         await runCli(
           ['node', 'novel', '--book', bookRoot, '--json', 'gate', 'approve', '--target', chId],
@@ -690,7 +737,11 @@ describe('Impact Analysis, Hybrid-Edit Drift & Critic Escalation Gate (Ticket 07
     } satisfies StateDelta);
 
     await stageSubmit({ bookRoot, chapterId: 'ch-001', deltaFilePath: ch1DeltaV2 });
-    const recommitResult = await stageCommit({ bookRoot, chapterId: 'ch-001' });
+    const recommitResult = await stageCommit({
+      bookRoot,
+      chapterId: 'ch-001',
+      criticReportPath: await writePassingCriticReport(bookRoot, 'ch-001'),
+    });
 
     // ONLY ch-002 (Read-Set), ch-003 (Event precondition), ch-004 (Foreshadowing) are stale!
     expect(recommitResult.staleImpacted).toEqual(['ch-002', 'ch-003', 'ch-004']);
@@ -729,7 +780,7 @@ describe('Impact Analysis, Hybrid-Edit Drift & Critic Escalation Gate (Ticket 07
   it('tracks Critic retries, forces Escalation Gate once retries exceed cap even in auto-pilot mode, and unblocks on human gate approve', async () => {
     const bookRoot = await makeTempDir();
     await initBookWorkspace({ bookRoot, title: 'Critic Oscillation Test' });
-    await seedFiveChapterWorkspace(bookRoot);
+    await seedFiveChapterWorkspace(bookRoot, { approveBook: true });
     // Enable auto-pilot mode with default maxCriticRetries = 2.
     await updateBookGateConfig(bookRoot, { chapterDraft: 'auto', maxCriticRetries: 2 });
 

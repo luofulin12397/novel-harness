@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { z } from 'zod';
 import { EXIT_SYSTEM_ERROR, EXIT_VALIDATION_ERROR, NovelError } from '../errors.js';
+import { resolveWithinBookRoot, toBookRelativePath } from './path-guard.js';
 
 /**
  * Atomically writes `content` to `filePath` by writing to a sibling temp file,
@@ -93,4 +94,38 @@ export async function pathExists(filePath: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/**
+ * Recursively lists all `.md` files under `relDir` within `bookRoot`, returning
+ * deterministically sorted book-relative POSIX paths.
+ */
+export async function listMarkdownFiles(bookRoot: string, relDir: string): Promise<string[]> {
+  const dirAbs = resolveWithinBookRoot(bookRoot, relDir);
+  const collected: string[] = [];
+
+  async function walk(currentAbs: string): Promise<void> {
+    let entries;
+    try {
+      entries = await fs.readdir(currentAbs, { withFileTypes: true });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+        return;
+      }
+      throw err;
+    }
+
+    for (const entry of entries) {
+      const childAbs = resolveWithinBookRoot(bookRoot, path.join(currentAbs, entry.name));
+      if (entry.isDirectory()) {
+        await walk(childAbs);
+      } else if (entry.isFile() && entry.name.endsWith('.md')) {
+        collected.push(toBookRelativePath(bookRoot, childAbs));
+      }
+    }
+  }
+
+  await walk(dirAbs);
+  collected.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  return collected;
 }

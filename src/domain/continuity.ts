@@ -297,29 +297,78 @@ export function extractMutationFactKeys(mutation: StateMutation): string[] {
   }
 }
 
-function evaluatePositiveCondition(state: ContinuityState, expr: string): boolean {
+export type ParsedCondition =
+  | { kind: 'empty' }
+  | { kind: 'invalid' }
+  | { kind: 'reader_knows'; negated: boolean; propositionId: string }
+  | {
+      kind: 'epistemic';
+      negated: boolean;
+      holderId: string;
+      propositionId: string;
+      aboutHolderId?: string;
+      expectedStance?: string;
+    }
+  | {
+      kind: 'character';
+      negated: boolean;
+      characterId: string;
+      field: string;
+      expectedValue: string;
+    }
+  | {
+      kind: 'world';
+      negated: boolean;
+      key: string;
+      expectedValue?: string;
+    };
+
+/**
+ * Parses an Event precondition/postcondition expression into a typed discriminated union
+ * shared by `evaluateCondition` (`continuity.ts`) and `extractPreconditionFactKeys` (`impact.ts`).
+ */
+export function parseCondition(condition: string): ParsedCondition {
+  let expr = condition.trim();
+  if (expr.length === 0) return { kind: 'empty' };
+
+  let negated = false;
+  if (expr.startsWith('!')) {
+    negated = true;
+    expr = expr.slice(1).trim();
+    if (expr.length === 0) return { kind: 'empty' };
+  }
+
   if (expr.startsWith('reader_knows:')) {
-    const propId = expr.slice('reader_knows:'.length).trim();
-    return doesReaderKnow(state, propId);
+    const propositionId = expr.slice('reader_knows:'.length).trim();
+    return propositionId.length > 0
+      ? { kind: 'reader_knows', negated, propositionId }
+      : { kind: 'invalid' };
   }
 
   if (expr.startsWith('epistemic:')) {
     const rest = expr.slice('epistemic:'.length);
     const eqIdx = rest.indexOf('=');
-    if (eqIdx > 0) {
-      const lhs = rest.slice(0, eqIdx).trim();
-      const expectedStance = rest.slice(eqIdx + 1).trim();
-      const dotIdx = lhs.indexOf('.');
-      if (dotIdx > 0) {
-        const holderId = lhs.slice(0, dotIdx);
-        const propPart = lhs.slice(dotIdx + 1);
+    const lhs = (eqIdx > 0 ? rest.slice(0, eqIdx) : rest).trim();
+    const expectedStance = eqIdx > 0 ? rest.slice(eqIdx + 1).trim() : undefined;
+    const dotIdx = lhs.indexOf('.');
+    if (dotIdx > 0) {
+      const holderId = lhs.slice(0, dotIdx);
+      const propPart = lhs.slice(dotIdx + 1);
+      if (holderId.length > 0 && propPart.length > 0) {
         const atIdx = propPart.indexOf('@');
-        const propId = atIdx >= 0 ? propPart.slice(0, atIdx) : propPart;
+        const propositionId = atIdx >= 0 ? propPart.slice(0, atIdx) : propPart;
         const aboutHolderId = atIdx >= 0 ? propPart.slice(atIdx + 1) : undefined;
-        const belief = getBelief(state, holderId, propId, aboutHolderId);
-        return belief?.stance === expectedStance;
+        return {
+          kind: 'epistemic',
+          negated,
+          holderId,
+          propositionId,
+          ...(aboutHolderId !== undefined ? { aboutHolderId } : {}),
+          ...(expectedStance !== undefined ? { expectedStance } : {}),
+        };
       }
     }
+    return { kind: 'invalid' };
   }
 
   if (expr.startsWith('character:')) {
@@ -327,54 +376,82 @@ function evaluatePositiveCondition(state: ContinuityState, expr: string): boolea
     const eqIdx = rest.indexOf('=');
     if (eqIdx > 0) {
       const lhs = rest.slice(0, eqIdx).trim();
-      const expected = rest.slice(eqIdx + 1).trim();
+      const expectedValue = rest.slice(eqIdx + 1).trim();
       const dotIdx = lhs.lastIndexOf('.');
       if (dotIdx > 0) {
-        const charId = lhs.slice(0, dotIdx);
+        const characterId = lhs.slice(0, dotIdx);
         const field = lhs.slice(dotIdx + 1);
-        const char = state.characters[charId];
-        if (!char) {
-          return field === 'alive' && expected === 'true';
-        }
-        if (field === 'alive') {
-          return String(char.alive) === expected;
-        }
-        if (field === 'status') {
-          return char.status === expected;
-        }
-        if (field === 'location') {
-          return char.location === expected;
-        }
-        if (field === 'has' || field === 'possessions') {
-          return char.possessions.includes(expected);
-        }
-        if (field === 'injured' || field === 'injuries') {
-          return char.injuries.includes(expected);
-        }
+        return { kind: 'character', negated, characterId, field, expectedValue };
       }
     }
+    return { kind: 'invalid' };
   }
 
   const worldExpr = expr.startsWith('world:') ? expr.slice('world:'.length) : expr;
   const eqIdx = worldExpr.indexOf('=');
   if (eqIdx > 0) {
     const key = worldExpr.slice(0, eqIdx).trim();
-    const expected = worldExpr.slice(eqIdx + 1).trim();
-    const actual = state.worldFacts[key];
-    if (actual === undefined) return false;
-    return String(actual) === expected;
+    const expectedValue = worldExpr.slice(eqIdx + 1).trim();
+    return key.length > 0
+      ? { kind: 'world', negated, key, expectedValue }
+      : { kind: 'invalid' };
   }
 
-  return Boolean(state.worldFacts[worldExpr]);
+  const key = worldExpr.trim();
+  return key.length > 0 ? { kind: 'world', negated, key } : { kind: 'empty' };
+}
+
+function evaluatePositiveCondition(
+  state: ContinuityState,
+  parsed: Exclude<ParsedCondition, { kind: 'empty' } | { kind: 'invalid' }>,
+): boolean {
+  switch (parsed.kind) {
+    case 'reader_knows':
+      return doesReaderKnow(state, parsed.propositionId);
+    case 'epistemic': {
+      if (parsed.expectedStance === undefined) return false;
+      const belief = getBelief(state, parsed.holderId, parsed.propositionId, parsed.aboutHolderId);
+      return belief?.stance === parsed.expectedStance;
+    }
+    case 'character': {
+      const char = state.characters[parsed.characterId];
+      if (!char) {
+        return parsed.field === 'alive' && parsed.expectedValue === 'true';
+      }
+      if (parsed.field === 'alive') {
+        return String(char.alive) === parsed.expectedValue;
+      }
+      if (parsed.field === 'status') {
+        return char.status === parsed.expectedValue;
+      }
+      if (parsed.field === 'location') {
+        return char.location === parsed.expectedValue;
+      }
+      if (parsed.field === 'has' || parsed.field === 'possessions') {
+        return char.possessions.includes(parsed.expectedValue);
+      }
+      if (parsed.field === 'injured' || parsed.field === 'injuries') {
+        return char.injuries.includes(parsed.expectedValue);
+      }
+      return false;
+    }
+    case 'world': {
+      const actual = state.worldFacts[parsed.key];
+      if (parsed.expectedValue !== undefined) {
+        if (actual === undefined) return false;
+        return String(actual) === parsed.expectedValue;
+      }
+      return Boolean(actual);
+    }
+  }
 }
 
 export function evaluateCondition(state: ContinuityState, condition: string): boolean {
-  const trimmed = condition.trim();
-  if (trimmed.length === 0) return true;
-  if (trimmed.startsWith('!')) {
-    return !evaluatePositiveCondition(state, trimmed.slice(1).trim());
-  }
-  return evaluatePositiveCondition(state, trimmed);
+  const parsed = parseCondition(condition);
+  if (parsed.kind === 'empty') return true;
+  if (parsed.kind === 'invalid') return false;
+  const result = evaluatePositiveCondition(state, parsed);
+  return parsed.negated ? !result : result;
 }
 
 function getChapterEventEarliestOrderKey(chapter: ChapterOutline, eventId: string): string {

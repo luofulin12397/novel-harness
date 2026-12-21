@@ -11,7 +11,7 @@ export function getBuiltinGenreProfile(name: string = DEFAULT_PROFILE_NAME): Gen
       name: 'mystery-mid',
       displayName: 'Mystery / Plot-Driven Mid-Length',
       description:
-        'Default Genre Profile for mystery and plot-driven mid-length fiction with tight clue tracking and Scene/Sequel pacing.',
+        'Default Genre Profile for mystery and plot-driven mid-length fiction with tight Foreshadowing tracking and Scene/Sequel pacing.',
       pacing: {
         targetWords: [2500, 3500],
         hookRule: 'end_on_tension_or_reveal',

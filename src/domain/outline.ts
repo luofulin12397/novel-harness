@@ -16,6 +16,7 @@ import {
 } from '../schemas/index.js';
 import {
   assertValidWorkspace,
+  listMarkdownFiles,
   loadGenreProfile,
   parseMarkdownWithFrontmatter,
   pathExists,
@@ -72,19 +73,6 @@ export function formatZodPath(segments: ReadonlyArray<string | number>): string 
     }
   }
   return out;
-}
-
-async function listMarkdownFiles(bookRoot: string, relDir: string): Promise<string[]> {
-  const absDir = resolveWithinBookRoot(bookRoot, relDir);
-  if (!(await pathExists(absDir))) {
-    return [];
-  }
-  const entries = await fs.readdir(absDir, { withFileTypes: true });
-  return entries
-    .filter((entry) => entry.isFile() && entry.name.endsWith('.md'))
-    .map((entry) => entry.name)
-    .sort((a, b) => a.localeCompare(b))
-    .map((name) => path.posix.join(relDir, name));
 }
 
 async function parseOutlineFile<Schema extends z.ZodTypeAny>(

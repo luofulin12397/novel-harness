@@ -20,6 +20,7 @@ import {
   type SceneOutline,
 } from '../schemas/index.js';
 import {
+  assertSafeId,
   assertValidWorkspace,
   loadGenreProfile,
   parseMarkdownWithFrontmatter,
@@ -29,7 +30,6 @@ import {
   WORKSPACE_PATHS,
 } from '../storage/index.js';
 import {
-  compareOrderKeys,
   findMentionedCanonEntities,
   getEntitySearchTerms,
   buildEntityTermRegex,
@@ -40,6 +40,7 @@ import {
   type ResolvedCanonCard,
 } from './canon.js';
 import {
+  compareOrderKey,
   compareStoryTime,
   loadCommittedSceneDeltas,
   materializeContinuityState,
@@ -88,25 +89,6 @@ export const heuristicTokenEstimator: TokenEstimator = {
   estimateValue: estimateJsonTokens,
 };
 
-function assertSafeChapterId(chapterId: string): string {
-  const trimmed = chapterId.trim();
-  if (
-    trimmed.length === 0 ||
-    trimmed.includes('/') ||
-    trimmed.includes('\\') ||
-    trimmed.includes('..') ||
-    trimmed.includes('\0')
-  ) {
-    throw new NovelError(
-      'INVALID_ID',
-      EXIT_CLI_ARG_ERROR,
-      `Invalid chapterId "${chapterId}": must be a non-empty identifier without path separators`,
-      { chapterId },
-    );
-  }
-  return trimmed;
-}
-
 export interface ContextPackGenreProfile {
   name: string;
   displayName: string;
@@ -147,6 +129,7 @@ export interface ContextPackCanonCard {
   id: string;
   type: CanonEntityType;
   name: string;
+  pinned: boolean;
   eraId: string;
   hop: number;
   content: string;
@@ -235,6 +218,7 @@ function resolveCanonCardsForChapter(
         id: card.id,
         type: card.type,
         name: card.name,
+        pinned: card.pinned,
         eraId: card.eraId,
         hop: card.hop,
         content: card.content,
@@ -262,9 +246,9 @@ function resolveCanonCardsForChapter(
 
   const canonCards = Array.from(cardMap.values()).sort((a, b) => {
     if (a.hop !== b.hop) return a.hop - b.hop;
-    const idCmp = compareOrderKeys(a.id, b.id);
+    const idCmp = compareOrderKey(a.id, b.id);
     if (idCmp !== 0) return idCmp;
-    return compareOrderKeys(a.eraId, b.eraId);
+    return compareOrderKey(a.eraId, b.eraId);
   });
 
   return { pinnedAxioms, canonCards };
@@ -311,10 +295,11 @@ function trimPackToBudget(
     }
   }
 
-  // 2. Trim 2-hop Canon cards (lowest graph proximity).
+  // 2. Trim 2-hop non-pinned Canon cards (lowest graph proximity).
   if (current > budget) {
     for (let i = pack.canonCards.length - 1; i >= 0 && current > budget; i -= 1) {
-      if (pack.canonCards[i]?.hop === 2) {
+      const card = pack.canonCards[i];
+      if (card && card.hop === 2 && !card.pinned) {
         pack.canonCards.splice(i, 1);
         trimmedSections.add('canonCards.hop2');
         current = measure();
@@ -329,10 +314,11 @@ function trimPackToBudget(
     current = measure();
   }
 
-  // 4. Trim 1-hop Canon cards.
+  // 4. Trim 1-hop non-pinned Canon cards.
   if (current > budget) {
     for (let i = pack.canonCards.length - 1; i >= 0 && current > budget; i -= 1) {
-      if (pack.canonCards[i]?.hop === 1) {
+      const card = pack.canonCards[i];
+      if (card && card.hop === 1 && !card.pinned) {
         pack.canonCards.splice(i, 1);
         trimmedSections.add('canonCards.hop1');
         current = measure();
@@ -387,7 +373,7 @@ function trimPackToBudget(
   if (current > budget) {
     const nonSeedChars = Object.keys(pack.continuitySlice.characters)
       .filter((id) => !seedIdSet.has(id))
-      .sort(compareOrderKeys)
+      .sort(compareOrderKey)
       .reverse();
     for (const charId of nonSeedChars) {
       if (current <= budget) break;
@@ -397,7 +383,7 @@ function trimPackToBudget(
     }
   }
 
-  // 7. Trim remaining Foreshadowing, beliefs, and 0-hop non-axiom Canon cards (NEVER Pinned Axioms).
+  // 7. Trim remaining Foreshadowing, beliefs, and 0-hop non-pinned Canon cards (NEVER Pinned Axioms or pinned entities).
   if (current > budget && pack.activeForeshadowing.length > 0) {
     while (pack.activeForeshadowing.length > 0 && current > budget) {
       pack.activeForeshadowing.pop();
@@ -413,10 +399,12 @@ function trimPackToBudget(
   }
 
   if (current > budget && pack.canonCards.length > 0) {
-    while (pack.canonCards.length > 0 && current > budget) {
-      pack.canonCards.pop();
-      trimmedSections.add('canonCards.hop0');
-      current = measure();
+    for (let i = pack.canonCards.length - 1; i >= 0 && current > budget; i -= 1) {
+      if (!pack.canonCards[i]?.pinned) {
+        pack.canonCards.splice(i, 1);
+        trimmedSections.add('canonCards.hop0');
+        current = measure();
+      }
     }
   }
 
@@ -471,7 +459,7 @@ export async function buildContextPack(
   options: BuildContextPackOptions,
 ): Promise<BuildContextPackResult> {
   const bookRoot = path.resolve(bookRootInput);
-  const chapterId = assertSafeChapterId(options.chapterId);
+  const chapterId = assertSafeId(options.chapterId, 'chapterId');
   const estimator = options.estimator ?? heuristicTokenEstimator;
 
   const bookConfig = await assertValidWorkspace(bookRoot);
@@ -585,7 +573,7 @@ export async function buildContextPack(
   ]);
 
   const charactersSlice: Record<string, CharacterState> = {};
-  for (const charId of Object.keys(fullState.characters).sort(compareOrderKeys)) {
+  for (const charId of Object.keys(fullState.characters).sort(compareOrderKey)) {
     const charState = fullState.characters[charId];
     if (!charState) continue;
     const holdsRelevantItem = charState.possessions.some((item) => relevantEntityIds.has(item));
@@ -632,7 +620,7 @@ export async function buildContextPack(
           ? 0
           : 1;
       if (aDirect !== bDirect) return aDirect - bDirect;
-      return compareOrderKeys(a.foreshadowId, b.foreshadowId);
+      return compareOrderKey(a.foreshadowId, b.foreshadowId);
     })
     .map((t) => ({
       foreshadowId: t.foreshadowId,
@@ -649,7 +637,7 @@ export async function buildContextPack(
     ? await readJsonFile(summariesPath, SummariesLedgerSchema)
     : SummariesLedgerSchema.parse({});
 
-  const primaryPartId = Array.from(chapterPartIds).sort(compareOrderKeys)[0];
+  const primaryPartId = Array.from(chapterPartIds).sort(compareOrderKey)[0];
   const partDoc = primaryPartId ? loaded.parts.get(primaryPartId) : undefined;
 
   const bookSummary =
@@ -746,6 +734,7 @@ export interface ExpandedCanonCard {
 export interface ExpandedEntityState {
   entityId: string;
   type: CanonEntityType;
+  storyTime?: string;
   character?: CharacterState;
   heldBy?: string[];
   presentCharacters?: string[];
@@ -760,6 +749,7 @@ export interface ExpandProseContextResult {
   chapterId: string;
   chapterFile: string;
   storyTime?: string;
+  storyTimes?: string[];
   detectedEntities: DetectedProseEntity[];
   extraCanon: ExpandedCanonCard[];
   extraState: ExpandedEntityState[];
@@ -769,14 +759,15 @@ export interface ExpandProseContextResult {
  * Stage 2 Context Pack expansion for the L2 Consistency Critic:
  * - Reads `chapters/<chapterId>.md` (fails with exit code 1 if missing).
  * - Scans drafted prose for ALL Canon entities and registered aliases (including entities omitted from outline).
- * - Returns Era-appropriate Canon cards and Story-Time Continuity State slices for every detected entity.
+ * - Resolves Era-appropriate Canon cards and Story-Time Continuity State slices across every unique
+ *   scene `StoryTime` in the Chapter (supporting multi-era flashback/present Chapters).
  */
 export async function expandProseContext(
   bookRootInput: string,
   options: ExpandProseContextOptions,
 ): Promise<ExpandProseContextResult> {
   const bookRoot = path.resolve(bookRootInput);
-  const chapterId = assertSafeChapterId(options.chapterId);
+  const chapterId = assertSafeId(options.chapterId, 'chapterId');
 
   await assertValidWorkspace(bookRoot);
 
@@ -798,18 +789,18 @@ export async function expandProseContext(
   const canon = await loadCanon(bookRoot);
   const mentioned = findMentionedCanonEntities(canon, proseBody);
 
-  // Load outline (best-effort) to determine StoryTime and which entities were in the outline's 2-hop scope.
+  // Load outline (best-effort) to determine all scene StoryTimes and the outline's 2-hop scope.
   const { loaded } = await loadAndValidateOutline(bookRoot, 'chapter');
   const chapterDoc = loaded.chapters.get(chapterId);
 
-  let storyTimeOrderKey: string | undefined;
+  let uniqueStoryTimes: string[] = [];
   const outlineScopeIds = new Set<string>();
 
   if (chapterDoc) {
     const orderedScenes = [...chapterDoc.data.scenes].sort((a, b) =>
       compareStoryTime(a.storyTime, b.storyTime),
     );
-    storyTimeOrderKey = orderedScenes[0]?.storyTime.orderKey;
+    uniqueStoryTimes = Array.from(new Set(orderedScenes.map((s) => s.storyTime.orderKey)));
 
     const seedIds = new Set<string>();
     seedIds.add(chapterDoc.data.pov);
@@ -825,26 +816,44 @@ export async function expandProseContext(
       for (const loc of eventDoc.data.locations) seedIds.add(loc);
     }
 
-    if (storyTimeOrderKey !== undefined) {
-      const resolvedOutlineCanon = resolveCanonForStoryTime(canon, storyTimeOrderKey, {
-        seedIds: Array.from(seedIds),
-        maxHops: 2,
-        ignoreMissingSeeds: true,
-      });
-      for (const card of resolvedOutlineCanon.pinnedAxioms) outlineScopeIds.add(card.id);
-      for (const card of resolvedOutlineCanon.entities) outlineScopeIds.add(card.id);
+    if (uniqueStoryTimes.length > 0) {
+      for (const st of uniqueStoryTimes) {
+        const resolvedOutlineCanon = resolveCanonForStoryTime(canon, st, {
+          seedIds: Array.from(seedIds),
+          maxHops: 2,
+          ignoreMissingSeeds: true,
+        });
+        for (const card of resolvedOutlineCanon.pinnedAxioms) outlineScopeIds.add(card.id);
+        for (const card of resolvedOutlineCanon.entities) outlineScopeIds.add(card.id);
+      }
     } else {
       for (const id of seedIds) outlineScopeIds.add(id);
     }
   }
 
-  // Materialize Continuity State at the Chapter's StoryTime (excluding this chapter's own scenes).
+  const primaryStoryTime = uniqueStoryTimes[0];
+
+  // Materialize Continuity State for every unique scene StoryTime (excluding this chapter's own scenes).
   const committedScenes = await loadCommittedSceneDeltas(bookRoot);
-  const state = materializeContinuityState(committedScenes, {
-    ...(storyTimeOrderKey !== undefined ? { asOfOrderKey: storyTimeOrderKey } : {}),
-    inclusive: false,
-    excludeChapterId: chapterId,
-  });
+  const stateSlices =
+    uniqueStoryTimes.length > 0
+      ? uniqueStoryTimes.map((st) => ({
+          storyTime: st,
+          state: materializeContinuityState(committedScenes, {
+            asOfOrderKey: st,
+            inclusive: false,
+            excludeChapterId: chapterId,
+          }),
+        }))
+      : [
+          {
+            storyTime: undefined as string | undefined,
+            state: materializeContinuityState(committedScenes, {
+              inclusive: false,
+              excludeChapterId: chapterId,
+            }),
+          },
+        ];
 
   const detectedEntities: DetectedProseEntity[] = [];
   const extraCanon: ExpandedCanonCard[] = [];
@@ -864,64 +873,94 @@ export async function expandProseContext(
       inOutlineScope,
     });
 
-    const era =
-      storyTimeOrderKey !== undefined
-        ? resolveEntityEra(entity, storyTimeOrderKey)
-        : entity.eras[0];
-
-    if (era) {
-      extraCanon.push({
-        id: entity.id,
-        type: entity.type,
-        name: entity.name,
-        pinned: entity.pinned,
-        eraId: era.id,
-        content: era.content,
-        file: entity.file,
-        inOutlineScope,
-      });
+    if (uniqueStoryTimes.length > 0) {
+      const seenEraIds = new Set<string>();
+      for (const st of uniqueStoryTimes) {
+        const era = resolveEntityEra(entity, st);
+        if (era && !seenEraIds.has(era.id)) {
+          seenEraIds.add(era.id);
+          extraCanon.push({
+            id: entity.id,
+            type: entity.type,
+            name: entity.name,
+            pinned: entity.pinned,
+            eraId: era.id,
+            content: era.content,
+            file: entity.file,
+            inOutlineScope,
+          });
+        }
+      }
+    } else {
+      const era = entity.eras[0];
+      if (era) {
+        extraCanon.push({
+          id: entity.id,
+          type: entity.type,
+          name: entity.name,
+          pinned: entity.pinned,
+          eraId: era.id,
+          content: era.content,
+          file: entity.file,
+          inOutlineScope,
+        });
+      }
     }
 
-    // Build Continuity State slice for this detected entity.
-    const charState = state.characters[entity.id];
-    const beliefs = state.epistemic.beliefs.filter(
-      (b) => b.holderId === entity.id || b.aboutHolderId === entity.id,
-    );
+    // Build Continuity State slice(s) for this detected entity across all unique scene StoryTimes.
+    const seenStateSignatures = new Set<string>();
+    for (const { storyTime: st, state } of stateSlices) {
+      const charState = state.characters[entity.id];
+      const beliefs = state.epistemic.beliefs.filter(
+        (b) => b.holderId === entity.id || b.aboutHolderId === entity.id,
+      );
 
-    const heldBy: string[] = [];
-    const presentCharacters: string[] = [];
-    for (const [charId, cState] of Object.entries(state.characters)) {
-      if (cState.possessions.includes(entity.id)) {
-        heldBy.push(charId);
+      const heldBy: string[] = [];
+      const presentCharacters: string[] = [];
+      for (const [charId, cState] of Object.entries(state.characters)) {
+        if (cState.possessions.includes(entity.id)) {
+          heldBy.push(charId);
+        }
+        if (cState.location === entity.id) {
+          presentCharacters.push(charId);
+        }
       }
-      if (cState.location === entity.id) {
-        presentCharacters.push(charId);
-      }
-    }
-    heldBy.sort(compareOrderKeys);
-    presentCharacters.sort(compareOrderKeys);
+      heldBy.sort(compareOrderKey);
+      presentCharacters.sort(compareOrderKey);
 
-    if (
-      charState !== undefined ||
-      beliefs.length > 0 ||
-      heldBy.length > 0 ||
-      presentCharacters.length > 0
-    ) {
-      extraState.push({
-        entityId: entity.id,
-        type: entity.type,
-        ...(charState !== undefined ? { character: charState } : {}),
-        ...(heldBy.length > 0 ? { heldBy } : {}),
-        ...(presentCharacters.length > 0 ? { presentCharacters } : {}),
-        beliefs,
-      });
+      if (
+        charState !== undefined ||
+        beliefs.length > 0 ||
+        heldBy.length > 0 ||
+        presentCharacters.length > 0
+      ) {
+        const signature = JSON.stringify({
+          character: charState ?? null,
+          heldBy,
+          presentCharacters,
+          beliefs,
+        });
+        if (!seenStateSignatures.has(signature)) {
+          seenStateSignatures.add(signature);
+          extraState.push({
+            entityId: entity.id,
+            type: entity.type,
+            ...(st !== undefined ? { storyTime: st } : {}),
+            ...(charState !== undefined ? { character: charState } : {}),
+            ...(heldBy.length > 0 ? { heldBy } : {}),
+            ...(presentCharacters.length > 0 ? { presentCharacters } : {}),
+            beliefs,
+          });
+        }
+      }
     }
   }
 
   return {
     chapterId,
     chapterFile: chapterRelPath,
-    ...(storyTimeOrderKey !== undefined ? { storyTime: storyTimeOrderKey } : {}),
+    ...(primaryStoryTime !== undefined ? { storyTime: primaryStoryTime } : {}),
+    ...(uniqueStoryTimes.length > 0 ? { storyTimes: uniqueStoryTimes } : {}),
     detectedEntities,
     extraCanon,
     extraState,

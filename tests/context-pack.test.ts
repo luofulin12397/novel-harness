@@ -73,8 +73,29 @@ async function writeJson(filePath: string, data: unknown): Promise<void> {
   await fs.writeFile(filePath, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
 }
 
+async function writePassingCriticReport(bookRoot: string, chapterId: string): Promise<string> {
+  const reportPath = path.join(bookRoot, `${chapterId}-critic-pass.json`);
+  await writeJson(reportPath, {
+    chapterId,
+    passed: true,
+    deltaAuditPassed: true,
+    critics: [
+      { critic: 'consistency', passed: true, issues: [] },
+      { critic: 'reader', passed: true, issues: [] },
+    ],
+  });
+  return reportPath;
+}
+
 async function setupRichWorkspace(bookRoot: string): Promise<void> {
   await initBookWorkspace({ bookRoot, title: 'Harbor of Ash' });
+  const profilePath = path.join(bookRoot, WORKSPACE_PATHS.defaultProfile);
+  const profileRaw = await fs.readFile(profilePath, 'utf8');
+  await fs.writeFile(
+    profilePath,
+    profileRaw.replace(/targetWords:\s*\n\s*-\s*\d+\s*\n\s*-\s*\d+/, 'targetWords:\n    - 1\n    - 5000'),
+    'utf8',
+  );
 
   // Outline: Book -> Part -> Events -> Chapters (including a flashback ch-003 to era1!)
   await writeMd(
@@ -431,7 +452,11 @@ describe('Context Pack Assembly & Prose Expansion (Ticket 06)', () => {
     };
     await writeJson(delta1Path, delta1);
     await stageSubmit({ bookRoot, chapterId: 'ch-001', deltaFilePath: delta1Path });
-    await stageCommit({ bookRoot, chapterId: 'ch-001' });
+    await stageCommit({
+      bookRoot,
+      chapterId: 'ch-001',
+      criticReportPath: await writePassingCriticReport(bookRoot, 'ch-001'),
+    });
 
     await writeMd(bookRoot, 'chapters/ch-002.md', { id: 'ch-002' }, '十年后林深左臂受伤，在废墟找到手套。');
     const delta2Path = path.join(bookRoot, 'delta2.json');
@@ -459,7 +484,11 @@ describe('Context Pack Assembly & Prose Expansion (Ticket 06)', () => {
     };
     await writeJson(delta2Path, delta2);
     await stageSubmit({ bookRoot, chapterId: 'ch-002', deltaFilePath: delta2Path });
-    await stageCommit({ bookRoot, chapterId: 'ch-002' });
+    await stageCommit({
+      bookRoot,
+      chapterId: 'ch-002',
+      criticReportPath: await writePassingCriticReport(bookRoot, 'ch-002'),
+    });
 
     // Append a future chapter foreshadowing event (ch-005) to verify asOf(ch-003) does not leak it
     const foreshadowPath = path.join(bookRoot, WORKSPACE_PATHS.foreshadowEvents);
@@ -709,7 +738,11 @@ describe('Context Pack Assembly & Prose Expansion (Ticket 06)', () => {
       sourceHashes: {},
     });
     await stageSubmit({ bookRoot, chapterId: 'ch-002', deltaFilePath: delta2Path });
-    await stageCommit({ bookRoot, chapterId: 'ch-002' });
+    await stageCommit({
+      bookRoot,
+      chapterId: 'ch-002',
+      criticReportPath: await writePassingCriticReport(bookRoot, 'ch-002'),
+    });
 
     // Human edits ch-002.md directly -> triggers dirty hash mismatch
     await fs.writeFile(ch2Path, '---\nid: ch-002\n---\n人工直接改写了第二章正文。\n', 'utf8');
@@ -804,7 +837,11 @@ describe('Context Pack Assembly & Prose Expansion (Ticket 06)', () => {
       sourceHashes: {},
     });
     await stageSubmit({ bookRoot, chapterId: 'ch-001', deltaFilePath: delta1Path });
-    await stageCommit({ bookRoot, chapterId: 'ch-001' });
+    await stageCommit({
+      bookRoot,
+      chapterId: 'ch-001',
+      criticReportPath: await writePassingCriticReport(bookRoot, 'ch-001'),
+    });
 
     // Missing prose file -> exit code 1
     const memMissing = createMemoryIo();
@@ -933,5 +970,176 @@ describe('Context Pack Assembly & Prose Expansion (Ticket 06)', () => {
     const expanded = JSON.parse(expandOut.stdout) as { detectedEntities: Array<{ id: string }> };
     expect(expanded.detectedEntities.map((e) => e.id)).toContain('char:su');
     expect(EXIT_OK).toBe(0);
+  });
+
+  it('Stage 2 expand-prose resolves multiple Eras and StoryTime state slices in a mixed-era Chapter', async () => {
+    const bookRoot = await makeTempDir('novel-expand-multi-era-');
+    await setupRichWorkspace(bookRoot);
+
+    // Commit ch-001 (era1:d01:s01) placing char:lin at loc:dock
+    await writeMd(bookRoot, 'chapters/ch-001.md', { id: 'ch-001' }, '林深在旧码头巡查。');
+    const d1Path = path.join(bookRoot, 'd1.json');
+    await writeJson(d1Path, {
+      chapterId: 'ch-001',
+      sceneDeltas: [
+        {
+          sceneId: 'sc-001',
+          storyTime: { era: 'era1', day: 1, slot: 1, orderKey: 'era1:d01:s01' },
+          mutations: [
+            {
+              type: 'character.location',
+              characterId: 'char:lin',
+              location: 'loc:dock',
+              evidenceQuote: '林深在旧码头巡查',
+            },
+          ],
+          readSet: [],
+        },
+      ],
+      foreshadowOps: [],
+      callbackAdds: [],
+      summary: 'Ch1',
+      sourceHashes: {},
+    });
+    await stageSubmit({ bookRoot, chapterId: 'ch-001', deltaFilePath: d1Path });
+    await stageCommit({
+      bookRoot,
+      chapterId: 'ch-001',
+      criticReportPath: await writePassingCriticReport(bookRoot, 'ch-001'),
+    });
+
+    // Commit ch-002 (era2:d10:s01) adding an era2 injury to char:lin
+    await writeMd(bookRoot, 'chapters/ch-002.md', { id: 'ch-002' }, '十年后林深左臂被灼伤。');
+    const d2Path = path.join(bookRoot, 'd2.json');
+    await writeJson(d2Path, {
+      chapterId: 'ch-002',
+      sceneDeltas: [
+        {
+          sceneId: 'sc-002',
+          storyTime: { era: 'era2', day: 10, slot: 1, orderKey: 'era2:d10:s01' },
+          mutations: [
+            {
+              type: 'character.injury.add',
+              characterId: 'char:lin',
+              injury: 'era2_burn',
+              evidenceQuote: '左臂被灼伤',
+            },
+          ],
+          readSet: [],
+        },
+      ],
+      foreshadowOps: [],
+      callbackAdds: [],
+      summary: 'Ch2',
+      sourceHashes: {},
+    });
+    await stageSubmit({ bookRoot, chapterId: 'ch-002', deltaFilePath: d2Path });
+    await stageCommit({
+      bookRoot,
+      chapterId: 'ch-002',
+      criticReportPath: await writePassingCriticReport(bookRoot, 'ch-002'),
+    });
+
+    // Create mixed-era ch-004 with Scene 1 in era1 (flashback) and Scene 2 in era2 (present-day)
+    await writeMd(
+      bookRoot,
+      path.posix.join(WORKSPACE_PATHS.chaptersOutlineDir, 'ch-004.md'),
+      {
+        id: 'ch-004',
+        type: 'chapter',
+        title: 'Chapter 4: Echoes Across Eras',
+        eventIds: ['ev-003'],
+        pov: 'char:lin',
+        hook: 'The dock burns in memory and in ashes.',
+        scenes: [
+          {
+            id: 'sc-004a',
+            eventId: 'ev-003',
+            storyTime: { era: 'era1', day: 1, slot: 2, orderKey: 'era1:d01:s02' },
+            location: 'loc:dock',
+            pov: 'char:lin',
+            entities: ['char:lin', 'loc:dock'],
+            summary: 'Flashback at intact Old Dock in era1.',
+          },
+          {
+            id: 'sc-004b',
+            eventId: 'ev-003',
+            storyTime: { era: 'era2', day: 12, slot: 1, orderKey: 'era2:d12:s01' },
+            location: 'loc:dock',
+            pov: 'char:lin',
+            entities: ['char:lin', 'loc:dock'],
+            summary: 'Present-day return to ruined Old Dock in era2.',
+          },
+        ],
+      },
+      'Mixed-era chapter outline.',
+    );
+
+    await writeMd(
+      bookRoot,
+      'chapters/ch-004.md',
+      { id: 'ch-004' },
+      '林深回忆起十年前的旧码头，随即在今日的废墟上握紧了拳头。',
+    );
+
+    const expanded = await expandProseContext(bookRoot, { chapterId: 'ch-004' });
+    expect(expanded.storyTimes).toEqual(['era1:d01:s02', 'era2:d12:s01']);
+
+    // loc:dock must have BOTH era1 and era2 Canon cards returned
+    const dockCards = expanded.extraCanon.filter((c) => c.id === 'loc:dock');
+    expect(dockCards.map((c) => c.eraId)).toEqual(['era1', 'era2']);
+
+    // char:lin must have distinct Continuity State slices for era1 (uninjured) and era2 (injured)
+    const linStates = expanded.extraState.filter((s) => s.entityId === 'char:lin');
+    expect(linStates).toHaveLength(2);
+    const era1State = linStates.find((s) => s.storyTime === 'era1:d01:s02');
+    const era2State = linStates.find((s) => s.storyTime === 'era2:d12:s01');
+    expect(era1State?.character?.injuries).toEqual([]);
+    expect(era2State?.character?.injuries).toEqual(['era2_burn']);
+  });
+
+  it('protects pinned: true non-axiom Canon entities from tight budget trimming in buildContextPack', async () => {
+    const bookRoot = await makeTempDir('novel-pinned-entity-');
+    await setupRichWorkspace(bookRoot);
+
+    // Add a pinned non-axiom entity in canon/entities/ (not even listed in ch-001 outline seeds)
+    await writeMd(
+      bookRoot,
+      path.posix.join(WORKSPACE_PATHS.entitiesDir, 'rule-harbor-law.md'),
+      {
+        id: 'rule:harbor-law',
+        type: 'rule',
+        pinned: true,
+        name: 'Harbor Curfew Law',
+        aliases: ['Curfew Law'],
+        links: [],
+        eras: [
+          {
+            id: 'era1',
+            validFromStoryTime: 'era1:d01:s01',
+            validUntilStoryTime: 'era1:d99:s99',
+            content: 'PINNED_RULE: No vessel may depart the harbor after midnight without the Dockmaster seal.',
+          },
+        ],
+      },
+      '',
+    );
+
+    // Measure full pack, then tighten budget enough to force trimming of unpinned hop0/hop1/hop2 cards
+    const full = await buildContextPack(bookRoot, { chapterId: 'ch-001', budget: 12000 });
+    expect(full.pack.canonCards.some((c) => c.id === 'rule:harbor-law' && c.pinned === true)).toBe(true);
+
+    // Tight budget that trims non-pinned Canon cards while leaving room for core + axioms + pinned entity
+    const tightBudget = full.tokenEstimate - 150;
+    const tight = await buildContextPack(bookRoot, { chapterId: 'ch-001', budget: tightBudget });
+    expect(tight.tokenEstimate).toBeLessThanOrEqual(tightBudget);
+    expect(tight.trimmedSections.length).toBeGreaterThan(0);
+
+    // Pinned Axioms AND pinned: true non-axiom entity MUST survive budget trimming
+    expect(tight.pack.pinnedAxioms.length).toBe(full.pack.pinnedAxioms.length);
+    const pinnedCard = tight.pack.canonCards.find((c) => c.id === 'rule:harbor-law');
+    expect(pinnedCard).toBeDefined();
+    expect(pinnedCard?.pinned).toBe(true);
+    expect(pinnedCard?.content).toContain('PINNED_RULE');
   });
 });
