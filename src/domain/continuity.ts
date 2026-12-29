@@ -1,3 +1,5 @@
+import { compareChapterOrder } from './foreshadow.js';
+import type { LoadedOutline } from './outline.js';
 import { visibleBaseline } from './migration.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -26,6 +28,59 @@ export function compareOrderKey(a: string, b: string): number {
   if (a < b) return -1;
   if (a > b) return 1;
   return 0;
+}
+
+// Count publications, never future outlines, multiple scenes or the chapter being revised.
+export function chapterHistory(
+  chapterId: string,
+  committed: readonly CommittedSceneDelta[],
+  outline: LoadedOutline,
+) {
+  const chaptersByEvent = new Map<string, Set<string>>();
+  let latestMainline: CommittedSceneDelta | undefined;
+  for (const scene of committed) {
+    if (compareChapterOrder(scene.chapterId, chapterId) >= 0) continue;
+    const chapter = outline.chapters.get(scene.chapterId)?.data;
+    const plan = chapter?.scenes.find((s) => s.id === scene.sceneId);
+    if (
+      !plan?.isFlashback &&
+      (!latestMainline || compareOrderKey(scene.storyTime.orderKey, latestMainline.storyTime.orderKey) > 0)
+    ) {
+      latestMainline = scene;
+    }
+    const id = scene.eventId ?? plan?.eventId;
+    for (const eventId of id ? [id] : chapter?.eventIds ?? []) {
+      const ids = chaptersByEvent.get(eventId) ?? new Set<string>();
+      ids.add(scene.chapterId);
+      chaptersByEvent.set(eventId, ids);
+    }
+  }
+  return { latestMainline, chaptersByEvent };
+}
+
+// A scalar suggestion is advisory. Only an explicit chapter interval sets a lower bound.
+function chapterRange(event: EventOutline) {
+  const suggestion = event.suggestedChapters;
+  const range = typeof suggestion === 'string' && /^\s*(\d+)\s*-\s*(\d+)\s*$/.exec(suggestion);
+  if (!range) return;
+  const min = Number(range[1]);
+  const max = Number(range[2]);
+  if (Number.isSafeInteger(min) && Number.isSafeInteger(max) && min > 0 && max >= min) {
+    return { min, max };
+  }
+}
+
+export function eventWindow(
+  chapterId: string,
+  event: EventOutline,
+  history: ReturnType<typeof chapterHistory>,
+) {
+  const consumedChapters = history.chaptersByEvent.get(event.id)?.size ?? 0;
+  const range = chapterRange(event);
+  const chapter = /^ch-(\d+)$/.exec(chapterId);
+  const tooEarly = !!range && !!chapter && Number(chapter[1]) < range.min;
+  const needsPriorChapter = !!range && range.max > range.min && consumedChapters === 0;
+  return { consumedChapters, tooEarly, completionEligible: !tooEarly && !needsPriorChapter };
 }
 
 export function compareStoryTime(a: StoryTime, b: StoryTime): number {
@@ -505,6 +560,7 @@ export function validateChapterEventConditions(params: {
   allChapters: readonly ChapterOutline[];
   events: ReadonlyMap<string, EventOutline>;
   committedScenes: readonly CommittedSceneDelta[];
+  completedEventIds?: readonly string[];
 }): EventConditionValidationResult {
   const { chapterOutline, chapterScenes, allChapters, events, committedScenes } = params;
   const checks: EventConditionCheck[] = [];
@@ -531,7 +587,11 @@ export function validateChapterEventConditions(params: {
 
     const span = resolveEventChapterSpan(eventId, allChapters);
     const isFirstChapter = span[0]?.id === chapterOutline.id;
-    const isFinalChapter = span[span.length - 1]?.id === chapterOutline.id;
+    // A rolling outline's current tail is not evidence that a ranged event has ended.
+    const range = chapterRange(eventOutline);
+    const isFinalChapter = range && range.min < range.max
+      ? params.completedEventIds?.includes(eventId)
+      : span[span.length - 1]?.id === chapterOutline.id;
 
     // Identify scenes belonging to this event inside this chapter.
     let eventScenes = chapterScenes.filter((s) => {

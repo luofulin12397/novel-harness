@@ -13,6 +13,7 @@ import {
   NovelError,
 } from '../errors.js';
 import {
+  GatesLedgerSchema,
   SummariesLedgerSchema,
   type CanonEntityType,
   type CharacterState,
@@ -44,6 +45,8 @@ import {
   type ResolvedCanonCard,
 } from './canon.js';
 import {
+  chapterHistory,
+  eventWindow,
   compareOrderKey,
   compareStoryTime,
   loadCommittedSceneDeltas,
@@ -165,6 +168,22 @@ export interface ContextPackChapterSummary {
 }
 
 export interface ContextPack {
+  partGuardrails?: {
+    id: string;
+    title: string;
+    minChapters?: number;
+    maxChapters?: number;
+    committedChapters: number;
+    climax: string;
+    remainingEvents: number;
+  };
+  eventProgress: {
+    id: string;
+    suggestedChapters?: EventOutline['suggestedChapters'];
+    plannedStoryTime?: EventOutline['storyTime'];
+    consumedChapters: number;
+    completionEligible: boolean;
+  }[];
   boundary?: PrewriteStatus['boundary'];
   genreProfile: ContextPackGenreProfile;
   styleGuide?: string;
@@ -587,11 +606,13 @@ export async function buildContextPack(
   );
 
   // 4. Materialize Story-Time Continuity State strictly before this Chapter's earliest StoryTime.
+  const committed = await loadCommittedSceneDeltas(bookRoot);
+  const history = chapterHistory(chapterId, committed, loaded);
   const fullState = await materializeWorkspaceContinuityState(bookRoot, {
     asOfOrderKey: earliestOrderKey,
     inclusive: false,
     excludeChapterId: chapterId,
-  });
+  }, committed);
 
   const relevantEntityIds = new Set<string>([...seedIdSet, ...canonCards.map((c) => c.id)]);
 
@@ -684,7 +705,36 @@ export async function buildContextPack(
     }))
     .filter((entry) => entry.summary.trim().length > 0);
 
+  const ledger = await readJsonFile(resolveWithinBookRoot(bookRoot, WORKSPACE_PATHS.gates), GatesLedgerSchema);
+  const part = partDoc?.data;
+  const partEvents = part?.events ?? [...loaded.events.values()]
+    .filter(e => e.data.partId === primaryPartId).map(e => e.data.id);
+  const partChapters = new Set<string>();
+  const completed = new Set<string>();
+  for (const id of partEvents) {
+    for (const cid of history.chaptersByEvent.get(id) ?? []) partChapters.add(cid);
+  }
+  for (const [cid, record] of Object.entries(ledger.prewrite?.chapters ?? {})) {
+    if (record.partId !== primaryPartId || compareChapterOrder(cid, chapterId) >= 0) continue;
+    partChapters.add(cid);
+    for (const id of record.completedEventIds) completed.add(id);
+  }
+
   const pack: ContextPack = {
+    partGuardrails: part && {
+      id: part.id,
+      title: part.title,
+      minChapters: part.minChapters,
+      maxChapters: part.maxChapters,
+      committedChapters: partChapters.size,
+      climax: part.climax,
+      remainingEvents: partEvents.filter(id => !completed.has(id)).length,
+    },
+    eventProgress: eventSlices.map(({ id, suggestedChapters }) => {
+      const event = loaded.events.get(id)!.data;
+      const { consumedChapters, completionEligible } = eventWindow(chapterId, event, history);
+      return { id, suggestedChapters, plannedStoryTime: event.storyTime, consumedChapters, completionEligible };
+    }),
     ...(scope?.boundary ? { boundary: scope.boundary } : {}),
     genreProfile: {
       name: genreProfile.name,

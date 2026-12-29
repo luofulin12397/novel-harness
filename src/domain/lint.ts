@@ -23,6 +23,9 @@ import {
 import { checkPinnedBudget } from './pinned-budget.js';
 import { buildEntityTermRegex } from './canon.js';
 import {
+  chapterHistory,
+  compareOrderKey,
+  eventWindow,
   loadCommittedSceneDeltas,
   resolveEventChapterSpan,
   validateChapterEventConditions,
@@ -257,11 +260,66 @@ export async function lintChapter(
   }
 
   // --- 4. Event entry/exit preconditions/postconditions (respecting M:N chapter spans) ---
+  const status = await getWorkspaceStatus(bookRoot, snapshot);
+  const committedScenes = await loadCommittedSceneDeltas(bookRoot);
+  const history = chapterHistory(chapterId, committedScenes, loaded);
+  const completing = new Set(stagedDelta?.completedEventIds);
+  const referenced = new Set([...chapterEventIds, ...completing]);
+  for (const scene of stagedDelta?.sceneDeltas ?? []) {
+    if (scene.eventId) referenced.add(scene.eventId);
+  }
+  for (const id of referenced) {
+    const event = eventsMap.get(id);
+    if (!event) continue;
+    const window = eventWindow(chapterId, event, history);
+    if (window.tooEarly || (completing.has(id) && !window.completionEligible)) {
+      // Preserve historical InkOS plans on continuation, never on explicit completion.
+      const file = loaded.events.get(id)!.file;
+      const importedHash = status.migration?.planning.eventHashes[file];
+      const historical = !status.prewrite && !completing.has(id) && importedHash &&
+        importedHash === await sha256File(resolveWithinBookRoot(bookRoot, file));
+      const issues = historical ? warnings : errors;
+      issues.push({
+        code: 'EVENT_WINDOW_VIOLATION',
+        path: `events.${id}.suggestedChapters`,
+        message: window.tooEarly
+          ? `${chapterId} precedes the planned window ${event.suggestedChapters} for ${id}`
+          : `${id} spans ${event.suggestedChapters} and cannot finish in its first chapter (${chapterId})`,
+      });
+    }
+  }
+
+  if (history.latestMainline) {
+    const latest = history.latestMainline;
+    const scenes = chapterDoc?.data.scenes ?? [];
+    const flashbacks = new Set(scenes.filter(s => s.isFlashback).map(s => s.id));
+    // Legacy outline-free books can identify a retroactive setup by its reverse-reveal operation.
+    const legacySetups = new Set(!chapterDoc ? stagedDelta?.foreshadowOps
+      .filter(op => op.revealMode === 'reverse_reveal' && op.op === 'plant')
+      .map(op => op.storyTime.orderKey) : []);
+    const violations = new Set<string>();
+    function checkTime(id: string, key: string, path: string) {
+      if (flashbacks.has(id) || violations.has(id) || compareOrderKey(key, latest.storyTime.orderKey) >= 0) return;
+      violations.add(id);
+      errors.push({
+        code: 'STORY_TIME_REGRESSION',
+        path,
+        message: `${chapterId}/${id} (${key}) precedes ${latest.chapterId}/${latest.sceneId} (${latest.storyTime.orderKey}). Mark intentional flashbacks with isFlashback: true.`,
+      });
+    }
+    scenes.forEach((s, i) => checkTime(s.id, s.storyTime.orderKey, `scenes[${i}].storyTime.orderKey`));
+    stagedDelta?.sceneDeltas.forEach((s, i) => {
+      if (!legacySetups.has(s.storyTime.orderKey)) {
+        checkTime(s.sceneId, s.storyTime.orderKey, `sceneDeltas[${i}].storyTime.orderKey`);
+      }
+    });
+  }
+
   if (chapterDoc && stagedDelta) {
-    const committedScenes = await loadCommittedSceneDeltas(bookRoot);
     const condResult = validateChapterEventConditions({
       chapterOutline: chapterDoc.data,
       chapterScenes: stagedDelta.sceneDeltas,
+      completedEventIds: stagedDelta.completedEventIds,
       allChapters,
       events: eventsMap,
       committedScenes,
@@ -470,7 +528,6 @@ export async function lintChapter(
     }
   }
 
-  const status = await getWorkspaceStatus(bookRoot, snapshot);
   const blockingDirty = filterBlockingDirtyEntries(status.dirty, {
     chapterId,
     chapterOrder,

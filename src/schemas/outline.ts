@@ -78,6 +78,7 @@ export const SceneOutlineSchema = z.object({
   id: z.string().min(1),
   title: z.string().min(1).optional(),
   storyTime: StoryTimeSchema,
+  isFlashback: z.boolean().default(false),
   location: z.string().min(1),
   pov: z.string().min(1),
   eventId: z.string().min(1).optional(),

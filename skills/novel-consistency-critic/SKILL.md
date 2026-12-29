@@ -27,6 +27,7 @@ Also audit three structural realism invariants on every draft (record `blocking`
 - **Epistemic boundary**: Every character acts only on what they can observe on-scene or learned through an established prior channel; flag any unexplained omniscience or "X-ray" knowledge of hidden items/facts.
 - **Object provenance**: Every leverage-bearing object has a traceable physical origin and custody chain rather than appearing out of thin air.
 - **Causal continuity**: Every turn follows from stated preconditions and visible costs rather than convenient coincidence.
+- **Macro arc & antagonist survival**: Check `partGuardrails` and `eventProgress` from the Context Pack. Flag `blocking` if a chapter prematurely neutralizes, arrests, or writes out a Part-level antagonist before the Part's climax window, collapses a multi-chapter Event into a single chapter, or regresses `storyTime` without `isFlashback: true`.
 
 Read the submitted State Delta at stagingPath. Compare each mutation, Read-Set entry and Foreshadowing operation with its verbatim evidenceQuote. Check both directions. A quote may exist yet describe hearsay, and an injury in the text may be missing from the Delta. Preserve imported attribution and call out unsupported historical coverage. Check explicit event completion against the scene.
 

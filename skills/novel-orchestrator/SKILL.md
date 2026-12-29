@@ -12,6 +12,7 @@ Run examples from the Book root. Substitute real paths, chapter IDs, hashes and 
 ## Check readiness
 
 - Start with `novel status --json` and `novel lint --json`. Inspect migration, dirty sources, stale dependencies and Gate states. Stop on nonzero exit. Codes 1, 2, 3 and 4 indicate system, argument, validation and Gate failures respectively.
+- Never pre-generate the next chapter's outline as a side effect of committing the current chapter. Before drafting any existing `outline/chapters/ch-XXX.md`, re-verify its `storyTime`, `eventIds`, and `partGuardrails` against the latest committed chapter and Context Pack output.
 - If `.novel/studio-notes.json` exists, inspect any `open` author annotations from Novel Studio and route them to the Planner or Drafter before starting the next chapter or revision.
 - **Periodic arc audit (every 10 chapters or Event-arc milestone)**: Pause briefly to audit macro pacing, main-plot advancement, supporting-cast presence, foreshadowing payoff cadence, and cross-chapter tic repetition before opening the next wave.
 - For new books follow [L0–L4 prewriting](references/prewriting.md). Keep existing books on their current workflow unless the author opts in. A prewriting level is separate from a chapter lint or review pass.
