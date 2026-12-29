@@ -54,7 +54,7 @@ const EventOutlineBaseSchema = z.object({
   turn: z.string().min(1).optional(),
   consequence: z.string().min(1).optional(),
   pacingBeat: z.string().min(1).optional(),
-  suggestedChapters: z.number().int().positive().optional(),
+  suggestedChapters: z.union([z.number().int().positive(), z.string().min(1)]).optional(),
   preconditions: z.array(z.string().min(1)),
   postconditions: z.array(z.string().min(1)),
   storyTime: StoryTimeSchema.optional(),

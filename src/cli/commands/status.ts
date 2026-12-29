@@ -20,6 +20,15 @@ export function registerStatusCommand(program: Command, io: CliIo): void {
           `Path: ${res.bookPath}`,
           `Profile: ${res.profile}`,
           `Dirty: ${res.dirty.length} | Stale: ${res.stale.length} | Unscheduled Foreshadowing: ${res.unscheduledForeshadow.length}`,
+          ...(res.migration ? [
+            'InkOS: ' + res.migration.status + ' (' + res.migration.facts + ' facts, ' + res.migration.hooks + ' hooks)',
+            JSON.stringify(res.migration.watermarks),
+            'Coverage gaps: ' + res.migration.coverageGaps.join(', '),
+            res.migration.unanchoredHooks + ' hooks without a planted chapter',
+            ...(res.migration.adoption
+              ? ['Adopted current through ' + res.migration.adoption.throughOrderKey + ' — ' + res.migration.adoption.reason]
+              : [...res.migration.conflicts, ...res.migration.budgetOverages.map(b => JSON.stringify(b)), res.migration.reconcile]),
+          ] : []),
           'Gates:',
           ...gateEntries.map((g) => `  - [${g.targetType}] ${g.targetId}: ${g.status}`),
         ];

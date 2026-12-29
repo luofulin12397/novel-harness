@@ -1,3 +1,4 @@
+import { requireContinuation } from './migration.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
@@ -11,6 +12,7 @@ import {
   SummariesLedgerSchema,
   type CanonEntityType,
   type CharacterState,
+  type ContinuityState,
   type EpistemicBelief,
   type EpistemicFact,
   type EventOutline,
@@ -43,6 +45,7 @@ import {
   compareStoryTime,
   loadCommittedSceneDeltas,
   materializeContinuityState,
+  materializeWorkspaceContinuityState,
 } from './continuity.js';
 import {
   compareChapterOrder,
@@ -131,6 +134,7 @@ export interface ContextPackCanonCard {
 }
 
 export interface ContextPackContinuitySlice {
+  inkos?: ContinuityState['inkos'];
   asOfStoryTime?: string;
   characters: Record<string, CharacterState>;
   epistemic: EpistemicFact;
@@ -288,6 +292,19 @@ function trimPackToBudget(
       pack.summaries.recentChapters.shift();
       trimmedSections.add('summaries.recentChapters');
       current = measure();
+    }
+  }
+
+  // Historical snapshots are retrievable. Drop whole records, never cut source assertions mid-sentence.
+  const imported = pack.continuitySlice.inkos;
+  if (imported) {
+    for (const key of ['summaries', 'hooks', 'facts'] as const) {
+      const records = imported[key];
+      while (current > budget && records.length) {
+        records.splice(0, Math.max(1, Math.floor(records.length / 4)));
+        trimmedSections.add('continuitySlice.inkos.' + key);
+        current = measure();
+      }
     }
   }
 
@@ -459,6 +476,7 @@ export async function buildContextPack(
   const estimator = options.estimator ?? heuristicTokenEstimator;
 
   const bookConfig = await assertValidWorkspace(bookRoot);
+  await requireContinuation(bookRoot, chapterId);
   const genreProfile = await loadGenreProfile(bookRoot, bookConfig.profile);
   const tokenBudget = options.budget ?? bookConfig.contextBudget.defaultTokens;
 
@@ -562,8 +580,7 @@ export async function buildContextPack(
   );
 
   // 4. Materialize Story-Time Continuity State strictly before this Chapter's earliest StoryTime.
-  const committedScenes = await loadCommittedSceneDeltas(bookRoot);
-  const fullState = materializeContinuityState(committedScenes, {
+  const fullState = await materializeWorkspaceContinuityState(bookRoot, {
     asOfOrderKey: earliestOrderKey,
     inclusive: false,
     excludeChapterId: chapterId,
@@ -590,7 +607,15 @@ export async function buildContextPack(
       (b.aboutHolderId !== undefined && relevantEntityIds.has(b.aboutHolderId)),
   );
 
+  const { inkos } = fullState;
+  if (inkos) {
+    inkos.facts = inkos.facts.filter(f => f.validUntilChapter == null || f.validUntilChapter >= inkos.chapter)
+      .sort((a,b) => (a.sourceChapter ?? 0) - (b.sourceChapter ?? 0));
+    inkos.hooks.sort((a,b) => a.startChapter - b.startChapter);
+    inkos.summaries = inkos.summaries.slice(-3);
+  }
   const continuitySlice: ContextPackContinuitySlice = {
+    ...(inkos ? { inkos } : {}),
     ...(fullState.asOfStoryTime !== undefined ? { asOfStoryTime: fullState.asOfStoryTime } : {}),
     characters: charactersSlice,
     epistemic: {
@@ -773,6 +798,7 @@ export async function expandProseContext(
   const chapterId = assertSafeId(options.chapterId, 'chapterId');
 
   await assertValidWorkspace(bookRoot);
+  await requireContinuation(bookRoot);
 
   const chapterRelPath = path.posix.join(WORKSPACE_PATHS.chaptersDir, `${chapterId}.md`);
   const chapterAbsPath = resolveWithinBookRoot(bookRoot, chapterRelPath);

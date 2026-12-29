@@ -25,6 +25,8 @@ export const BookConfigSchema = z.object({
   title: z.string().min(1),
   profile: z.string().min(1).default('profile/default.yaml'),
   gates: GateConfigSchema.default({}),
+  importedFrom: z.literal('inkos').optional(),
+  targetWordCount: z.number().int().positive().optional(),
   targetChapters: z.number().int().positive().optional(),
   contextBudget: ContextBudgetConfigSchema.default({}),
   createdAt: z.string().min(1),

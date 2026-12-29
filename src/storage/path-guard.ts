@@ -27,7 +27,7 @@ export function isPathInside(rootAbs: string, candidateAbs: string): boolean {
   if (rel === '') {
     return true;
   }
-  return !rel.startsWith('..') && !path.isAbsolute(rel);
+  return rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel);
 }
 
 /**

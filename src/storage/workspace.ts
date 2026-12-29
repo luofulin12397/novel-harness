@@ -111,6 +111,10 @@ export async function loadGenreProfile(
 
 export async function assertValidWorkspace(bookRoot: string): Promise<BookConfig> {
   const config = await loadBookConfig(bookRoot);
+  if (config.importedFrom === 'inkos' &&
+      !(await pathExists(resolveWithinBookRoot(bookRoot, '.novel/inkos/manifest.json')))) {
+    throw new NovelError('MISSING_MIGRATION_REPORT', EXIT_VALIDATION_ERROR, 'Missing InkOS migration manifest');
+  }
   const gatesPath = resolveWithinBookRoot(bookRoot, WORKSPACE_PATHS.gates);
   if (!(await pathExists(gatesPath))) {
     throw new NovelError(

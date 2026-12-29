@@ -1,3 +1,4 @@
+import { visibleBaseline } from './migration.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
@@ -649,9 +650,13 @@ export async function loadCommittedSceneDeltas(bookRootInput: string): Promise<C
 export async function materializeWorkspaceContinuityState(
   bookRootInput: string,
   options: MaterializeContinuityOptions = {},
+  committedScenes?: readonly CommittedSceneDelta[],
 ): Promise<ContinuityState> {
-  const scenes = await loadCommittedSceneDeltas(bookRootInput);
-  return materializeContinuityState(scenes, options);
+  const scenes = committedScenes ?? await loadCommittedSceneDeltas(bookRootInput);
+  const state = materializeContinuityState(scenes, options);
+  const inkos = await visibleBaseline(bookRootInput, options.asOfOrderKey, options.inclusive);
+  if (inkos) state.inkos = inkos;
+  return state;
 }
 
 function sanitizeSnapshotName(name: string): string {

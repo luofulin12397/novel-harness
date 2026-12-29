@@ -1,3 +1,4 @@
+import { migration } from './migration.js';
 import path from 'node:path';
 import {
   ForeshadowEventSchema,
@@ -24,6 +25,7 @@ export interface UnscheduledForeshadowEntry {
 }
 
 export interface WorkspaceStatusResult {
+  migration?: Awaited<ReturnType<typeof migration>>;
   bookPath: string;
   bookId: string;
   title: string;
@@ -57,6 +59,7 @@ export async function getWorkspaceStatus(bookRootInput: string): Promise<Workspa
     }));
 
   return {
+    migration: await migration(bookRoot),
     bookPath: bookRoot,
     bookId: bookConfig.id,
     title: bookConfig.title,

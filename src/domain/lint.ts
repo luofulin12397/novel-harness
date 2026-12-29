@@ -1,3 +1,4 @@
+import { requireContinuation } from './migration.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
@@ -530,6 +531,7 @@ export async function lintBook(bookRoot: string) {
       }
     }
     await checkPinnedBudget(bookRoot, config.contextBudget);
+    await requireContinuation(bookRoot);
   } catch (err) {
     if (!isNovelError(err)) throw err;
     errors.push({ code: err.code, message: err.message, details: err.details });

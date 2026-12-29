@@ -1,3 +1,4 @@
+import { baselineDrift, migration, reportFile, baselineFile } from './migration.js';
 import path from 'node:path';
 import {
   type ChapterOutline,
@@ -80,6 +81,7 @@ export async function computeTrackedSourceHashes(
   if (options.includeCanon) {
     const canonFiles = await collectCanonMarkdownFiles(bookRoot);
     allFiles.push(...canonFiles);
+    if (await migration(bookRoot)) allFiles.push(reportFile, baselineFile, 'style_guide.md');
   }
 
   const uniqueSorted = [...new Set(allFiles)].sort((a, b) => a.localeCompare(b));
@@ -124,7 +126,8 @@ export async function inspectGateDrift(
   gatesLedger: GatesLedger,
 ): Promise<GateDriftInspectionResult> {
   const bookRoot = path.resolve(bookRootInput);
-  const dirty: DirtyEntry[] = [];
+  const imported = await migration(bookRoot);
+  const dirty: DirtyEntry[] = imported ? await baselineDrift(bookRoot, imported) : [];
   const stale: StaleEntry[] = [];
   const effectiveGates: Record<string, GateRecord> = {};
 

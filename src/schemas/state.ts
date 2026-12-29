@@ -203,7 +203,25 @@ export const CharacterStateSchema = z.object({
 });
 export type CharacterState = z.infer<typeof CharacterStateSchema>;
 
+// Source assertions retain their attribution and chapter validity, separate from objective worldFacts.
+const chapterNumber = z.number().int().nonnegative();
+export const InkosBaselineSchema = z.object({
+  chapter: chapterNumber,
+  facts: z.array(z.object({
+    sourceChapter: chapterNumber.nullish(),
+    validFromChapter: chapterNumber.nullish(),
+    validUntilChapter: chapterNumber.nullish(),
+  }).passthrough()),
+  hooks: z.array(z.object({
+    hookId: z.string().min(1),
+    startChapter: chapterNumber,
+    status: z.string(),
+  }).passthrough()),
+  summaries: z.array(z.object({ chapter: chapterNumber }).passthrough()),
+});
+
 export const ContinuityStateSchema = z.object({
+  inkos: InkosBaselineSchema.optional(),
   asOfStoryTime: z.string().optional(),
   appliedSceneIds: z.array(z.string()).default([]),
   characters: z.record(z.string(), CharacterStateSchema).default({}),

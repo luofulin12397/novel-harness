@@ -21,9 +21,11 @@ import {
   parseMarkdownWithFrontmatter,
   pathExists,
   resolveWithinBookRoot,
+  sha256String,
   toBookRelativePath,
   WORKSPACE_PATHS,
 } from '../storage/index.js';
+import { migration } from './migration.js';
 
 export type OutlineValidationScope = 'all' | OutlineScope;
 
@@ -81,10 +83,11 @@ async function parseOutlineFile<Schema extends z.ZodTypeAny>(
   level: OutlineScope,
   schema: Schema,
   errors: OutlineValidationIssue[],
+  snapshot?: Buffer,
 ): Promise<ParsedOutlineDocument<z.output<Schema>> | undefined> {
   const absFile = resolveWithinBookRoot(bookRoot, relFile);
   const normalizedRel = toBookRelativePath(bookRoot, absFile);
-  const raw = await fs.readFile(absFile, 'utf8');
+  const raw = snapshot?.toString('utf8') ?? await fs.readFile(absFile, 'utf8');
 
   let parsedRaw: ReturnType<typeof parseMarkdownWithFrontmatter>;
   try {
@@ -259,13 +262,18 @@ export async function loadAndValidateOutline(
 
   // 3. Event outlines
   if (shouldValidateLevel(scope, 'event')) {
-    const eventSchema = genreProfile.pacing.sceneSequelRequired
-      ? EventOutlineStrictSchema
-      : EventOutlineSchema;
+    const imported = bookConfig.importedFrom === 'inkos' ? await migration(bookRoot) : undefined;
     const eventFiles = await listMarkdownFiles(bookRoot, WORKSPACE_PATHS.eventsDir);
 
     for (const relFile of eventFiles) {
-      const doc = await parseOutlineFile(bookRoot, relFile, 'event', eventSchema, errors);
+      // Only unmodified historical plans lack Scene/Sequel evidence.
+      const hash = imported?.planning.eventHashes[relFile];
+      const snapshot = hash ? await fs.readFile(resolveWithinBookRoot(bookRoot, relFile)) : undefined;
+      const historical = snapshot && hash === sha256String(snapshot);
+      const eventSchema = genreProfile.pacing.sceneSequelRequired && !historical
+        ? EventOutlineStrictSchema
+        : EventOutlineSchema;
+      const doc = await parseOutlineFile(bookRoot, relFile, 'event', eventSchema, errors, snapshot);
       if (!doc) continue;
 
       const existing = loaded.events.get(doc.data.id);

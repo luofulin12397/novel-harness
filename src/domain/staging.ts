@@ -1,3 +1,4 @@
+import { requireContinuation } from './migration.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
@@ -38,7 +39,7 @@ import {
 import { checkPinnedBudget } from './pinned-budget.js';
 import {
   loadCommittedSceneDeltas,
-  materializeContinuityState,
+  materializeWorkspaceContinuityState,
   writeMaterializedSnapshot,
 } from './continuity.js';
 import {
@@ -206,6 +207,7 @@ export async function stageSubmit(options: StageSubmitOptions): Promise<StageSub
 
   await withWorkspaceLock(bookRoot, async () => {
     const now = new Date().toISOString();
+    await requireContinuation(bookRoot, chapterId);
     await atomicWriteJson(stagingAbsPath, stagedDelta);
 
     const gatesPath = resolveWithinBookRoot(bookRoot, WORKSPACE_PATHS.gates);
@@ -429,6 +431,7 @@ export async function stageCommit(options: StageCommitOptions): Promise<StageCom
 
   return withWorkspaceLock(bookRoot, async () => {
     const bookConfig = await assertValidWorkspace(bookRoot);
+    await requireContinuation(bookRoot, chapterId);
     await checkPinnedBudget(bookRoot, bookConfig.contextBudget);
     const stagingRelPath = getStagingDeltaRelPath(chapterId);
     const stagingAbsPath = resolveWithinBookRoot(bookRoot, stagingRelPath);
@@ -690,7 +693,7 @@ export async function stageCommit(options: StageCommitOptions): Promise<StageCom
         ...allBeforeScenes.filter((s) => s.chapterId !== chapterId),
         ...nextChapterScenes,
       ];
-      const latestState = materializeContinuityState(allAfterScenes);
+      const latestState = await materializeWorkspaceContinuityState(bookRoot, {}, allAfterScenes);
       await writeMaterializedSnapshot(bookRoot, latestState, 'latest');
 
       // Update `.novel/summaries.json`.

@@ -1,3 +1,4 @@
+import { registerInkos } from './commands/inkos.js';
 import { Command } from 'commander';
 import { EXIT_OK, type ExitCode } from '../errors.js';
 import { registerContextCommand } from './commands/context.js';
@@ -32,6 +33,7 @@ export function createProgram(io: CliIo = defaultCliIo): Command {
     .exitOverride();
 
   registerInitCommand(program, io);
+  registerInkos(program, io);
   registerStatusCommand(program, io);
   registerOutlineCommand(program, io);
   registerGateCommand(program, io);
