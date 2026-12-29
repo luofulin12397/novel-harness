@@ -34,6 +34,7 @@ The default 3-step loop builds context, drafts and combines staging with evidenc
 - **`outline/chapters/ch-XXX.md`** (`ChapterOutlineSchema`):
   - Required frontmatter: `id`, `type: chapter`, `title`, `eventIds: [...]` (supports M:N mapping across Events and Chapters), `pov`, `hook`, `scenes: [...]`
   - Each item in `scenes[]` requires: `id`, `storyTime: { era, day, slot, orderKey }`, `location`, `pov`; optional `title`, `eventId`, `summary`, `entities: [...]`.
+  - **Emotional curve & payoff cadence**: Note each chapter's emotional beat (`pressure / buildup / release / hook`) in the outline body so every 3–5 chapters lands a tangible reversal, leverage shift, or earned payoff instead of unbroken pressure or flat deferral.
 
 ### 2. Canon (`canon/`)
 

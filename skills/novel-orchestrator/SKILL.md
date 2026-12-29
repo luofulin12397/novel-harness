@@ -12,6 +12,8 @@ Run examples from the Book root. Substitute real paths, chapter IDs, hashes and 
 ## Check readiness
 
 - Start with `novel status --json` and `novel lint --json`. Inspect migration, dirty sources, stale dependencies and Gate states. Stop on nonzero exit. Codes 1, 2, 3 and 4 indicate system, argument, validation and Gate failures respectively.
+- If `.novel/studio-notes.json` exists, inspect any `open` author annotations from Novel Studio and route them to the Planner or Drafter before starting the next chapter or revision.
+- **Periodic arc audit (every 10 chapters or Event-arc milestone)**: Pause briefly to audit macro pacing, main-plot advancement, supporting-cast presence, foreshadowing payoff cadence, and cross-chapter tic repetition before opening the next wave.
 - For new books follow [L0–L4 prewriting](references/prewriting.md). Keep existing books on their current workflow unless the author opts in. A prewriting level is separate from a chapter lint or review pass.
 - For InkOS, preserve the source with `novel import-inkos "$WORK" --out "$NEW_BOOK" --json`. Change to the published copy. A pending reconciliation blocks continuation. Compare index, prose, manifest, facts and summaries. Have the author condense over-budget pinned documents on the copy, retaining the originals. Only after author confirmation use `novel reconcile-inkos --adopt current --through-order-key "$LAST_KEY" --reason "$RATIONALE" --json`. Check book lint again. Imported observations carry no local approval.
 

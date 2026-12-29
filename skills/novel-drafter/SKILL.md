@@ -21,6 +21,8 @@ Apply these positive construction principles in every scene so realism and tensi
 - **Earned perception and cognitive shifts**: Any major realization, emotional turn, or anomaly (including rebirth or discovering a secret) must land through concrete sensory cues and incremental verification rather than instant omniscient acceptance.
 - **Physical provenance for plot objects**: Any item that alters leverage or plot direction must have an observable chain of custody (who handed it over, how it arrived, where it physically sits) before it pays off.
 - **Humor from contrast, not slapstick**: Generate wit from the gap between high-stakes situations and grounded inner voice, sharp verbal sparring between smart people, and authentic period texture.
+- **Rhythm, breathing room & anti-AI prose**: Vary sentence and paragraph length deliberately—flowing lines for atmosphere and buildup, crisp short sentences and line breaks for conflict, turns, and punchlines. Avoid symmetrical essay cadence, binary thesis clichés ("不是…而是…", "与其说…不如说…"), and summarizing moral wrap-ups; close chapters on concrete action, unfinished dialogue, or an immediate turn.
+- **Distinct voice & cross-chapter variety**: Keep each recurring character's speech cadence unmistakable and rotate physical beats, props, and staging across consecutive chapters so signature tics do not repeat into mechanical habits.
 
 ## Write and return
 

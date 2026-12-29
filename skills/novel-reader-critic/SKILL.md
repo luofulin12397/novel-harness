@@ -19,6 +19,9 @@ Explicitly test three reader-credibility dimensions (record `blocking` when cred
 - **Opponent rationality**: Do opponents and supporting characters behave like alert, self-interested people, or did someone suddenly lose intelligence to make a joke or plot turn work?
 - **Earned cognitive & emotional pacing**: Do major realizations (e.g., awakening, betrayal, shifting trust) take realistic physical and mental beats to land rather than snapping instantly into cliché banter?
 - **Scene density & anti-filler**: Does every scene materially shift leverage, information, or relationships instead of ticking off routine motions?
+- **Dialogue blind test (voice distinctiveness)**: Cover speaker tags and read key exchanges—if two major characters could swap lines without sounding off, flag it (`blocking` if voices collapse across a scene).
+- **Cross-chapter repetition & AI cadence**: Flag recycled physical tics or staging from recent chapters, mechanically uniform paragraph lengths, binary thesis clichés, or moralizing/summary chapter endings that deflate the closing hook.
+- **Emotional cadence**: Flag multi-chapter stretches that stall in unbroken pressure or flat exposition without an earned reversal or payoff.
 
 ## Evidence and handoff
 
