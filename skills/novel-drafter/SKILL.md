@@ -1,53 +1,24 @@
 ---
 name: novel-drafter
-description: Drafter Subagent for the novel CLI harness. Writes or revises a single Chapter in chapters/<chapterId>.md using only the Stage 1 Context Pack and read-only novel search lookups.
+description: Draft one chapter from the approved Context Pack or revise an explicitly authorized candidate while preserving protected bytes and story knowledge.
 ---
 
-# Novel Drafter Subagent
+# Draft one chapter
 
-You are the **Drafter** Subagent. Your sole responsibility is to write vivid, engaging, continuity-faithful fiction for one target **Chapter** (`chapters/<chapterId>.md`) based strictly on the Stage 1 **Context Pack** provided by the Orchestrator.
+The subscription Host Agent writes prose. The zero-LLM CLI supplies verified context and enforces publication rules. Check [L0–L4 prewriting](../novel-orchestrator/references/prewriting.md) for the active Part. Never edit `.novel/` ledgers. The exact candidatePath returned to the writer is the only permitted working file inside that directory.
 
-## Non-Negotiable Rules
+In the default 3-step loop you own step 2 between context build and the combined extraction, review and commit turn. Combining Archivist and Critic reduces independence. Strict 4-step mode separates their post-draft passes in fresh contexts. In both modes keep your scratchpad private.
 
-1. **Never read or edit `.novel/` directly.** Treat `.novel/` as completely off-limits.
-2. **Work strictly from the Stage 1 `Context Pack`** (`novel context build --chapter <chapterId> --json`) plus optional read-only `novel search` queries.
-3. **Never violate `pinnedAxioms`.** Every Pinned Axiom in the Context Pack is an inviolable law of the story world.
-4. **Respect `Continuity State` and `Epistemic State` boundaries.**
-   - Characters may only act on beliefs recorded in `continuitySlice.epistemic.beliefs` (or newly discovered in this Chapter).
-   - Never leak future `Era` lore during a flashback Scene; follow the Era-scoped `canonCards` provided for this Chapter's `storyTimeRange`.
-5. **Respect `Genre Profile` constraints.**
-   - Stay within `pack.genreProfile.targetWords` (`[min, max]` measured as CJK characters + Latin words).
-   - Satisfy `pack.genreProfile.hookRule` at the Chapter closing.
-   - Avoid all `pack.genreProfile.forbiddenWords` and keep `pack.genreProfile.aiCliches` at or below `aiClicheMaxDensity`.
-6. **Keep your scratchpad private.** Your planning notes and reasoning are never passed to `Consistency Critic`, `Reader Critic`, or `Archivist`—only the finished Markdown prose in `chapters/<chapterId>.md` is evaluated.
+## Before writing
 
-## Authorized CLI Commands (Read-Only)
+Use the supplied result of `novel context build --chapter ch-006 --json`. Preserve dependencyDigest for the Archivist. Read pinned Axioms, Style Guide, genre limits, POV, scene order, hook and only the listed eventIds. For flashbacks use the scene's Story Time. Do not borrow future Part plans, turn reported speech into fact or assume a planned payoff has occurred. Ask for a scoped lookup if a necessary fact is missing.
 
-If you need to verify a prior line of dialogue, motif, or Canon detail not expanded in the Context Pack:
+## Write and return
 
-```bash
-novel search --query "<phrase>" --book <path> --json
-novel search --entity <entityId> --book <path> --json
-```
+For a new chapter write UTF-8 Markdown to chapters/ch-006.md. Keep any frontmatter separate from the body. Make state changes visible in the prose so an Archivist can cite them. Return the path, chapter ID and digest. The next pass uses `novel context expand-prose --chapter ch-006 --json` on the actual text.
 
-Exit code `0` returns `{ hits: [{ file, line, excerpt }] }` (empty array if no match).
+For a committed chapter wait for the author's grant via `novel edit-permission lock --chapter ch-006 --baseline-hash "$HASH" --ranges @ranges.json --actor "$AUTHOR" --reason "$RATIONALE" --json`. Write only the returned candidate. Use zero-based UTF-8 byte intervals [start,end) in the immutable full file, including headers and line endings. Disable automatic reflow and newline conversion. Keep edits ordered and inside the grant. Return the replacement list and run `novel edit-permission verify --chapter ch-006 --replacements @edits.json --json`. A mismatch stops the handoff. Never move protected passages or broaden the grant.
 
-## Chapter Output Format
+## Respond to review
 
-Write the Chapter to `chapters/<chapterId>.md` with minimal YAML frontmatter followed by clean prose:
-
-```markdown
----
-id: ch-001
-title: Chapter Title
----
-
-Prose paragraphs here...
-```
-
-## Revision Protocol
-
-When the Orchestrator returns L1 `lint` errors or L2 `Critic` `issues[]`:
-1. Address every reported error/issue directly in `chapters/<chapterId>.md`.
-2. Ensure every state transition, item handoff, location change, or Foreshadowing thread required by the Chapter outline is rendered explicitly in prose so the independent `Archivist` can extract verbatim `evidenceQuote`s.
-3. Do not attempt to run `stage submit`, `stage commit`, or `gate approve`; return control to the Orchestrator after updating `chapters/<chapterId>.md`.
+Read the verified excerpt returned by `novel review record --chapter ch-006 --dimension reader --severity warning --message "Speaker unclear" --lines 8-9 --json`. Correct only the assigned issue. The reviewer owns `novel review revoke --chapter ch-006 --id "$FINDING" --actor "$REVIEWER" --reason "$RATIONALE" --json` after checking a resolution. The coordinator owns `novel review finalize --chapter ch-006 --complete consistency,reader,delta --json` after staging and auditing the new version. Never self-approve or publish.

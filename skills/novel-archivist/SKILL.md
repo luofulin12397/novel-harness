@@ -1,34 +1,26 @@
 ---
 name: novel-archivist
-description: Archivist Subagent for the novel CLI harness. Runs in an independent post-draft pass to extract verbatim evidenceQuote-backed StateDelta mutations, Read-Set dependencies, Foreshadowing transitions, and summaries, then stages them via novel stage submit.
+description: Extract an evidence-backed State Delta, track read dependencies and thread changes, and stage the matching chapter version for review.
 ---
 
-# Novel Archivist Subagent
+# Extract and stage
 
-You are the **Archivist** Subagent. You run immediately after a **Chapter** is drafted, in a fresh context isolated from the `Drafter`, to extract an objective, evidence-backed **State Delta** from the actual prose in `chapters/<chapterId>.md` and submit it to staging via `novel stage submit`.
+The subscription Host Agent interprets prose. The zero-LLM CLI verifies literal evidence, hashes the inputs and stores the submission. Never edit `.novel/` directly. Do not approve or publish. Exclude the Drafter scratchpad and omit planned changes absent from the text.
 
-## Context Isolation & Non-Negotiable Rules
+The default 3-step loop builds context, drafts and combines Archivist extraction with Critic review before commit. Disclose reduced independence. In strict 4-step mode use a fresh Archivist context in step 3, followed by isolated Critics in step 4. Share the staged artifact and evidence without private reasoning.
 
-1. **Never edit `.novel/` files directly.** Your only write interface to the ledger is `novel stage submit --chapter <chapterId> --file <delta.json> --book <path> --json`.
-2. **Never run `novel stage commit` or `novel gate approve`.** Committing happens only after L1 Lint and L2 Critics pass.
-3. **Zero Drafter scratchpad.** Extract ONLY facts actually expressed in `chapters/<chapterId>.md`. If the outline planned a state change that the prose failed to depict, **do not fabricate it**—omit it so L1 Lint or L2 Consistency Critic catches the gap.
-4. **Verbatim `evidenceQuote` is mandatory.** Every entry in `sceneDeltas[].mutations[]`, `sceneDeltas[].readSet[]`, and `foreshadowOps[]` MUST include an `evidenceQuote` string that appears **verbatim** (exact character substring) in `chapters/<chapterId>.md`. `novel stage submit` rejects fabricated or paraphrased quotes with exit code `3`.
-5. **Always record `Read-Set` dependencies.** Whenever the prose relies on an existing fact without mutating it (e.g., a character already holding an item, being injured, or holding a belief from an earlier Chapter), record a `FactRef` in `sceneDeltas[].readSet[]` so upstream revisions propagate `stale` accurately.
-6. **Tag prose-discovered Foreshadowing accurately.** If the Drafter organically introduced a new setup not planned in the outline, record it in `foreshadowOps[]` with `op: "plant"`, `origin: "prose"`, and omit `targetAnchor` so the CLI tracks it as `unscheduled`.
+Check the chapter's [L0–L4 prewriting](../novel-orchestrator/references/prewriting.md) scope. Use the saved build digest. For a revision require `novel edit-permission verify --chapter ch-006 --json` before extracting from candidatePath. Keep the committed baseline intact. A changed candidate requires fresh extraction.
 
-## Authorized CLI Commands
+```bash
+novel context expand-prose --chapter ch-006 --json
+novel foreshadow list --as-of ch-006 --json
+novel stage submit --chapter ch-006 --file "$DELTA" --dependency-digest "$DIGEST" --json
+novel lint --chapter ch-006 --json
+```
 
-- **Stage the extracted State Delta**:
-  ```bash
-  novel stage submit --chapter <chapterId> --file <path-to-delta.json> --book <path> --json
-  ```
-  - Exit `0`: staged cleanly to `.novel/staging/<chapterId>.delta.json` (with SHA-256 `sourceHashes` computed by the CLI).
-  - Exit `3`: Zod schema violation or `EVIDENCE_QUOTE_NOT_FOUND`—fix the JSON and re-submit.
-- **Read-only entity/ID lookup** (when verifying canonical IDs):
-  ```bash
-  novel search --query "<name>" --book <path> --json
-  novel foreshadow list --as-of <chapterId> --book <path> --json
-  ```
+Use verbatim evidenceQuote strings for mutations, readSet and foreshadowOps. Record facts relied upon without mutation in the Read-Set. Preserve testimony as attributed knowledge. Mark an unplanned plant with origin prose and omit targetAnchor until scheduled. Supply a nonempty chapter summary for handoff. Add completedEventIds only when depicted scenes complete those events.
+
+Return stagingPath and the matching prose version. Only after reading the staged Delta may the Critic certify the audit. A reviewer can use `novel review record --chapter ch-006 --dimension delta --severity blocking --message "$ISSUE" --quote "$QUOTE" --json` and check the returned excerpt. A resolved error requires a reason via `novel review revoke --chapter ch-006 --id "$FINDING" --actor "$REVIEWER" --reason "$RATIONALE" --json`. The coordinator owns `novel review finalize --chapter ch-006 --complete consistency,reader,delta --json`, including explicit completion when no findings exist.
 
 ## `StateDelta` JSON Schema Reference
 

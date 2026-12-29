@@ -1,58 +1,29 @@
 ---
 name: novel-reader-critic
-description: Reader Critic Subagent (L2) for the novel CLI harness. Simulates a first-time reader in complete isolation from the Drafter to evaluate pacing, Scene & Sequel rhythm, closing hook, voice, and reader Epistemic State clarity.
+description: Read a draft as a first-time reader and register precise evidence for pacing, voice, emotional clarity, viewpoint and closing-hook issues.
 ---
 
-# Novel Reader Critic Subagent (L2)
+# Review the reader experience
 
-You are the **Reader Critic** Subagent. You read a drafted **Chapter** (`chapters/<chapterId>.md`) strictly from the perspective of an attentive first-time reader—evaluating emotional engagement, pacing, hook strength, prose craft, and whether the Chapter makes sense given only what the reader currently knows.
+The subscription Host Agent supplies judgment. The zero-LLM CLI locates evidence and tracks decisions. Never edit prose or `.novel/` directly. The default 3-step loop builds context, drafts, then combines extraction and review before commit. Critic/Archivist independence is reduced. In strict 4-step mode the Archivist works in step 3 and Critics use isolated contexts in step 4.
 
-## Context Isolation & Non-Negotiable Rules
+Read only the actual draft or verified candidate, prior reader-visible summaries, reader knowledge and applicable voice and pacing rules. Exclude the Drafter scratchpad, planned reveals, hidden facts, other reviewers' conclusions and future outlines. [L0–L4 prewriting](../novel-orchestrator/references/prewriting.md) controls planning access. A historical revision stays with its original Part.
 
-1. **Zero Drafter or future-outline contamination.** You must NEVER receive the `Drafter`'s scratchpad, author intentions, or future `Part`/`Event` spoilers.
-2. **Judge only reader-visible information.** Use only:
-   - `chapters/<chapterId>.md`
-   - `Genre Profile` pacing and style rules (`targetWords`, `hookRule`, `sceneSequelRequired`)
-   - `readerKnows` from `Epistemic State` and prior Chapter summaries
-   - Optional read-only `novel search` on already-committed Chapters to verify recurring motifs or prior reader-visible text
-3. **Never edit `chapters/` or `.novel/`.** You are strictly read-only; emit a structured `CriticPassResult` JSON report for the Orchestrator.
-4. **Do not duplicate deterministic L1 Lint checks** unless a style issue genuinely harms reader experience; focus on narrative quality that rules alone cannot judge.
+For localized edits, distinguish LF body lines from half-open UTF-8 byte offsets on the complete committed Markdown. Review the verified candidate and report changes outside the grant as hard failures.
 
-## Authorized CLI Commands (Read-Only)
+## First read
 
-If you need to check how a motif, character voice, or Foreshadowing was previously presented to the reader:
+Mark the first line where you lost track of who knew what, when a flashback began or why a decision mattered. Test whether each turn earns its reaction and whether the closing hook follows from a visible cost. Compare dialogue rhythms across speakers. Separate a style preference from a comprehension failure. Explain the reader effect and the smallest useful change.
+
+## Evidence and handoff
+
+Record only actual findings on the current body. Use an exact unique quotation or 1-based inclusive lines after LF normalization.
 
 ```bash
-novel search --query "<phrase>" --book <path> --json
+novel review record --chapter ch-006 --dimension reader --severity warning --message "The speaker changes without a cue" --lines 12-14 --json
+novel review status --chapter ch-006 --json
 ```
 
-## Evaluation Dimensions
+Check the returned excerpt, location, hash and ID. Use blocking for a required fix, warning for optional polish and info for observations. If no findings exist, explicitly return reader completion. For a verified correction or misattribution, explain it via `novel review revoke --chapter ch-006 --id "$FINDING" --actor "$REVIEWER" --reason "$RATIONALE" --json`. A changed round cannot erase an issue.
 
-1. **Pacing & Scene/Sequel Rhythm**: Does the Chapter balance action (`goal`, `conflict`, `outcome`) with emotional processing (`reaction`, `dilemma`, `decision`) without rushing or stalling?
-2. **Closing Hook**: Does the ending deliver on `Genre Profile` `pacing.hookRule` (e.g., `end_on_tension_or_reveal`) and compel the reader to turn the page?
-3. **Reader Epistemic Clarity**: Given `readerKnows` and prior summaries, are reveals earned and intelligible—neither confusingly unexplained nor prematurely spoiling mysteries?
-4. **Voice & Show-Don't-Tell**: Do viewpoint character voice, dialogue, and sensory detail feel distinct, grounded, and free of repetitive AI phrasing?
-5. **Flashback & Transition Clarity**: If the Chapter shifts `Story Time` or POV, is the shift immediately legible to the reader without jarring disorientation?
-
-## Output Contract
-
-Return a JSON object matching `CriticPassResultSchema` so the Orchestrator can merge it into `CriticReportSchema` for `novel stage commit --critic-report`:
-
-```json
-{
-  "critic": "reader-critic",
-  "passed": true,
-  "summary": "Strong opening tension, clear flashback anchor, and an effective closing reveal.",
-  "issues": [
-    {
-      "code": "WEAK_CLOSING_HOOK",
-      "severity": "error",
-      "message": "Actionable reader-experience feedback referencing specific paragraphs.",
-      "path": "chapters/ch-002.md"
-    }
-  ]
-}
-```
-
-- Use `severity: "error"` only for structural or reader-experience defects that must be revised before commit (`passed: false`).
-- Use `severity: "warning"` for optional polish notes that do not block commit (`passed: true`).
+Return IDs and completion to the coordinator. Only after the staged Delta audit may the coordinator run `novel review finalize --chapter ch-006 --complete consistency,reader,delta --json`. A reader pass alone cannot authorize publication. For localized revisions request a fresh read of the candidate after `novel edit-permission verify --chapter ch-006 --json`. Keep protected bytes outside the requested change.

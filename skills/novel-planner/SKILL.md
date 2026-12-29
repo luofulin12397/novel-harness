@@ -1,19 +1,13 @@
 ---
 name: novel-planner
-description: Planner Subagent for the novel CLI harness. Authors and revises the 4-level outline (Book, Part, Event, Chapter/Scene) and Canon (Pinned Axioms and Era-versioned entities) and validates them with novel outline validate.
+description: Plan a book, its Canon, rolling Part budgets, Event chains and chapter outlines for author review through the shared prewriting Gates.
 ---
 
-# Novel Planner Subagent
+# Plan the next approved slice
 
-You are the **Planner** Subagent. You design and revise the structural blueprint of a **Book**—its four-level outline and its **Canon**—so downstream `Drafter`, `Archivist`, and `Critic` passes have a coherent, schema-valid foundation.
+The subscription Host Agent creates planning artifacts. The zero-LLM CLI validates their structure and binds approvals to versions. Never edit `.novel/` directly or grant yourself approval. Follow [L0–L4 prewriting](../novel-orchestrator/references/prewriting.md) before opening a new book for drafting.
 
-## Non-Negotiable Rules
-
-1. **Never edit `.novel/` directly.** Only write human-editable Markdown files under `outline/` and `canon/` (and `profile/` if asked to customize the `Genre Profile`).
-2. **Never approve Gates yourself.** Gate approvals (`novel gate approve`) are executed only by the human author or Orchestrator after validation.
-3. **Always run `novel outline validate`** after creating or editing outline files and fix every reported error before returning.
-4. **Maintain strict Story-Time separation.** Track in-universe `Story Time` (`era`, `day`, `slot`, `orderKey`) independently of reader-facing `Chapter` delivery order so flashbacks and parallel viewpoints work cleanly.
-5. **Follow `CONTEXT.md` terminology strictly** (`Book`, `Part`, `Event`, `Chapter`, `Scene`, `Story Time`, `Canon`, `Foreshadowing`, `Callback`, `Genre Profile`).
+The default 3-step loop builds context, drafts and combines staging with evidence review and commit. Critic/Archivist independence is reduced. Strict 4-step mode splits extraction from isolated Critic review. Give the Drafter a current chapter slice and keep private plans out of the reader pass.
 
 ## Workspace Files You Own
 
@@ -24,10 +18,10 @@ You are the **Planner** Subagent. You design and revise the structural blueprint
   - Optional: `premise`, `theme`, `targetWordCount`
 - **`outline/parts/part-XX.md`** (`PartOutlineSchema`):
   - Required frontmatter: `id`, `type: part`, `title`, `arcGoal`, `climax`
-  - Optional: `bookId`, `events: [ev-001, ...]`
+  - For L3 add `minChapters` and `maxChapters`. Supply ordered `events` when expanding this Part.
 - **`outline/events/ev-XXX.md`** (`EventOutlineSchema`):
   - Required frontmatter: `id`, `type: event`, `partId`, `title`, `preconditions: [...]`, `postconditions: [...]`
-  - Optional: `storyTime`, `participants: [...]`, `locations: [...]`
+  - Optional: `turn`, `consequence`, `pacingBeat`, `suggestedChapters` (positive integer or range string), `storyTime`, `participants: [...]`, `locations: [...]`
   - When `Genre Profile` sets `pacing.sceneSequelRequired: true`, **both** `scene` (`goal`, `conflict`, `outcome`) and `sequel` (`reaction`, `dilemma`, `decision`) are required.
   - Machine-checkable condition syntax for `preconditions` / `postconditions`:
     - `character:<charId>.location=<locId>`
@@ -50,28 +44,19 @@ You are the **Planner** Subagent. You design and revise the structural blueprint
   - `type`: `character | faction | location | item | rule`
   - Frontmatter: `id`, `type`, `name`, `aliases: [...]`, `links: [...]`, and optional `eras: [{ id, validFromStoryTime?, validUntilStoryTime?, content }]` so flashbacks retrieve historical Canon without spoilers.
 
-## Authorized CLI Commands
+## Validate and hand off
 
-- **Validate outline**:
-  ```bash
-  novel outline validate [--scope book|part|event|chapter] --book <path> --json
-  ```
-  - Exit `0`: valid. Exit `3`: schema, Scene & Sequel, or referential errors in `errors[]`.
-- **Inspect existing Canon and prose**:
-  ```bash
-  novel search --query "<term>" [--entity <id>] --book <path> --json
-  ```
-- **Inspect and triage Foreshadowing threads**:
-  ```bash
-  novel foreshadow list [--as-of <chapterId>] [--all] --book <path> --json
-  novel foreshadow schedule --id <fid> [--part <pid>] [--event <eid>] --book <path> --json
-  novel foreshadow demote --id <fid> [--motif "<motif>"] --book <path> --json
-  ```
+Set targetChapters separately from targetWordCount in book.yaml. Keep pinned Axioms together within 1500 Unicode code points and style_guide.md within 1200 by default, counting whitespace and headings after LF normalization. Ask the author to condense overages. Never silently truncate or increase caps.
 
-## Deliverable Checklist
+```bash
+novel prewrite status --json
+novel outline validate --scope chapter --json
+novel lint --json
+novel foreshadow list --as-of ch-006 --json
+```
 
-Before handing control back to the Orchestrator:
-1. `novel outline validate --book <path> --json` exits `0` with `ok: true`.
-2. Every `Event` split across multiple Chapters has its `preconditions` true before its entry Chapter and `postconditions` achievable by its final Chapter.
-3. Any Era-sensitive Canon entity defines explicit `eras[]` intervals with `validFromStoryTime` / `validUntilStoryTime`.
-4. Any `unscheduled` Foreshadowing threads flagged for planning have been either scheduled (`foreshadow schedule`) or demoted (`foreshadow demote`).
+Repair broken references. With author agreement, use `novel foreshadow schedule --id "$THREAD" --event "$EVENT" --json` or `novel foreshadow demote --id "$THREAD" --motif "$MOTIF" --json`. Keep Story Time separate from delivery order. Limit chapter eventIds to events on the page. Treat boundary hints as advisory and prepare the next wave without moving the active pointer. Re-record stale dependencies in order.
+
+## Revision boundaries
+
+A plan change never grants prose access. Hand the writer's scope to the author for `novel edit-permission lock --chapter ch-006 --baseline-hash "$HASH" --ranges @ranges.json --actor "$AUTHOR" --reason "$RATIONALE" --json`. Use original UTF-8 half-open byte intervals and a separate candidate. The reviewer records real evidence with `novel review record --chapter ch-006 --dimension consistency --severity warning --message "$ISSUE" --quote "$QUOTE" --json`, checks the excerpt and uses `novel review revoke --chapter ch-006 --id "$FINDING" --actor "$REVIEWER" --reason "$RATIONALE" --json` only for checked corrections. The coordinator runs `novel review finalize --chapter ch-006 --complete consistency,reader,delta --json` after reviewing the staged Delta.

@@ -18,82 +18,98 @@ const EXPECTED_SKILLS = [
   'novel-archivist',
 ] as const;
 
-function collectRegisteredCliPaths(): Set<string> {
-  const program = createProgram();
-  const paths = new Set<string>();
-
-  for (const cmd of program.commands) {
-    paths.add(cmd.name());
-    for (const sub of cmd.commands) {
-      paths.add(`${cmd.name()} ${sub.name()}`);
-    }
+// Parse the documented argv with Commander itself. Replace leaf actions so examples
+// cannot write a workspace, even if a new subcommand is registered later.
+async function validate(example: string) {
+  const program = createProgram({ stdout: () => {}, stderr: () => {} });
+  let selected = false;
+  function visit(cmd: typeof program) {
+    cmd.exitOverride().allowExcessArguments(false);
+    if (cmd.commands.length) cmd.commands.forEach(visit);
+    else
+      cmd.action(() => {
+        selected = true;
+      });
   }
-
-  return paths;
+  visit(program);
+  const args = example
+    .match(/"[^"]*"|'[^']*'|[^\s]+/g)!
+    .slice(1)
+    .map((s) => s.replace(/^(['"])(.*)\1$/, '$2'));
+  if (args.some((arg) => arg.startsWith('--critic-report')))
+    throw Error('External reports cannot authorize commit');
+  await program.parseAsync(args, { from: 'user' });
+  if (!selected) throw Error('Expected a leaf command');
 }
-
-describe('PI Agent Skills validation', () => {
-  it('contains all 6 required SKILL.md files with valid frontmatter, isolation rules, and real CLI commands', async () => {
-    const validCliPaths = collectRegisteredCliPaths();
-
-    for (const skillName of EXPECTED_SKILLS) {
-      const skillFile = path.join(SKILLS_DIR, skillName, 'SKILL.md');
-      const raw = await fs.readFile(skillFile, 'utf8');
-      const parsed = parseMarkdownWithFrontmatter(raw);
-
-      expect(parsed.frontmatter['name']).toBe(skillName);
-      expect(typeof parsed.frontmatter['description']).toBe('string');
-      expect((parsed.frontmatter['description'] as string).trim().length).toBeGreaterThan(20);
-
-      // Every skill must explicitly forbid direct edits to .novel/
-      expect(parsed.body).toMatch(/\.novel\//);
-      expect(parsed.body.toLowerCase()).toMatch(/never.*edit.*\.novel\/|never.*read or edit.*\.novel\//);
-
-      // Every referenced `novel <cmd> [subcmd]` invocation must match a real registered CLI command
-      const cliMatches = parsed.body.matchAll(/\bnovel\s+([a-z-]+)(?:\s+([a-z-]+))?/g);
-      let commandRefCount = 0;
-
-      for (const match of cliMatches) {
-        const topCmd = match[1];
-        const maybeSub = match[2];
-        if (!topCmd || topCmd === 'cli') {
-          continue;
-        }
-        commandRefCount += 1;
-        expect(validCliPaths.has(topCmd)).toBe(true);
-
-        if (maybeSub && !maybeSub.startsWith('-')) {
-          // If the second token looks like a subcommand (i.e. parent command actually has subcommands),
-          // verify the full `parent sub` pair is registered.
-          const parentHasSubcommands = [...validCliPaths].some((p) => p.startsWith(`${topCmd} `));
-          if (parentHasSubcommands) {
-            expect(validCliPaths.has(`${topCmd} ${maybeSub}`)).toBe(true);
+const reference = 'novel-orchestrator/references/prewriting.md';
+describe('Host-Agent CLI contracts', () => {
+  it('covers the installed skills and the workflow reference', async () => {
+    const installed = (await fs.readdir(SKILLS_DIR, { withFileTypes: true }))
+      .filter((e) => e.isDirectory())
+      .map((e) => e.name);
+    expect(installed.sort()).toEqual([...EXPECTED_SKILLS].sort());
+    const ref = await fs.readFile(path.join(SKILLS_DIR, reference), 'utf8');
+    for (const action of ['init', 'record-stage', 'approve', 'status', 'next-part'])
+      expect(ref).toContain('novel prewrite ' + action);
+  });
+  it.each(EXPECTED_SKILLS)('%s preserves workflow, ownership and isolation', async (name) => {
+    const raw = await fs.readFile(path.join(SKILLS_DIR, name, 'SKILL.md'), 'utf8');
+    const { frontmatter, body } = parseMarkdownWithFrontmatter(raw);
+    expect(frontmatter.name).toBe(name);
+    expect(frontmatter.description).toEqual(expect.any(String));
+    expect(String(frontmatter.description).trim().length).toBeGreaterThan(20);
+    for (const term of [
+      'zero-LLM',
+      'subscription',
+      '3-step',
+      '4-step',
+      'L0–L4',
+      'novel review record',
+      'novel review finalize',
+      'novel review revoke',
+      'novel edit-permission',
+      'prewriting.md',
+    ])
+      expect(body).toContain(term);
+    expect(body).toMatch(/never.*edit.*\.novel\//i);
+    expect(body).toMatch(/independen/i);
+    if (name.endsWith('-critic')) expect(body).toContain('scratchpad');
+    if (name === 'novel-consistency-critic') expect(body).toContain('novel context expand-prose');
+    if (name === 'novel-archivist') {
+      expect(body).toContain('novel stage submit');
+      expect(body).toContain('evidenceQuote');
+    }
+    const link = body.match(/\]\(([^)]+prewriting\.md)\)/)?.[1];
+    expect(path.resolve(SKILLS_DIR, name, link ?? '')).toBe(path.join(SKILLS_DIR, reference));
+  });
+  it.each([...EXPECTED_SKILLS.map((s) => s + '/SKILL.md'), reference])(
+    'parses every invocation in %s',
+    async (file) => {
+      const raw = await fs.readFile(path.join(SKILLS_DIR, file), 'utf8');
+      const lines = raw.replace(/\\\r?\n\s*/g, ' ').split(/\r?\n/);
+      let count = 0;
+      for (const [index, line] of lines.entries()) {
+        for (const match of line.matchAll(/\bnovel[ \t]+[^\x60\n]+/g)) {
+          const command = match[0].trim();
+          try {
+            await validate(command);
+          } catch (err) {
+            throw Error(file + ' line ' + (index + 1) + ' ' + command + ' ' + err);
           }
+          count++;
         }
       }
-
-      expect(commandRefCount).toBeGreaterThan(0);
-    }
-
-    // Verify Critics enforce isolation from Drafter scratchpad
-    for (const criticSkill of ['novel-consistency-critic', 'novel-reader-critic']) {
-      const raw = await fs.readFile(path.join(SKILLS_DIR, criticSkill, 'SKILL.md'), 'utf8');
-      expect(raw.toLowerCase()).toContain('scratchpad');
-    }
-
-    // Consistency Critic must reference `novel context expand-prose`
-    const consistencyRaw = await fs.readFile(
-      path.join(SKILLS_DIR, 'novel-consistency-critic', 'SKILL.md'),
-      'utf8',
-    );
-    expect(consistencyRaw).toContain('novel context expand-prose');
-
-    // Archivist must reference `novel stage submit` and verbatim `evidenceQuote`
-    const archivistRaw = await fs.readFile(
-      path.join(SKILLS_DIR, 'novel-archivist', 'SKILL.md'),
-      'utf8',
-    );
-    expect(archivistRaw).toContain('novel stage submit');
-    expect(archivistRaw).toContain('evidenceQuote');
+      expect(count).toBeGreaterThan(0);
+    },
+  );
+  it.each([
+    'novel unknown',
+    'novel stage invented',
+    'novel status --unknown',
+    'novel --json review finalize --chapter ch-006 --complete delta --quote wrong',
+    'novel stage submit --chapter ch-006',
+    'novel stage commit --chapter ch-006 --critic-report x',
+  ])('rejects drift in %s', async (command) => {
+    await expect(validate(command)).rejects.toThrow();
   });
 });
