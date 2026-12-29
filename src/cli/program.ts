@@ -13,6 +13,7 @@ import { registerOutlineCommand } from './commands/outline.js';
 import { registerSearchCommand } from './commands/search.js';
 import { registerStageCommand } from './commands/stage.js';
 import { registerStatusCommand } from './commands/status.js';
+import { registerStudioCommand } from './commands/studio.js';
 import { defaultCliIo, handleCliError, type CliIo } from './output.js';
 
 export function createProgram(io: CliIo = defaultCliIo): Command {
@@ -48,6 +49,7 @@ export function createProgram(io: CliIo = defaultCliIo): Command {
   registerForeshadowCommand(program, io);
   registerContextCommand(program, io);
   registerLintCommand(program, io);
+  registerStudioCommand(program, io);
 
   return program;
 }
