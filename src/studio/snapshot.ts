@@ -1,9 +1,13 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { parse as parseYaml } from 'yaml';
+import { countProseWords } from '../domain/lint.js';
+import { measurePinnedBudget } from '../domain/pinned-budget.js';
 import { getWorkspaceStatus } from '../domain/status.js';
+import { ContextBudgetConfigSchema } from '../schemas/index.js';
 import { parseMarkdownWithFrontmatter } from '../storage/markdown.js';
 import { resolveWithinBookRoot } from '../storage/path-guard.js';
+import { loadGenreProfile } from '../storage/workspace.js';
 
 export interface StudioMutation {
   type: string;
@@ -221,21 +225,9 @@ async function listFiles(dirPath: string, ext: string): Promise<string[]> {
   }
 }
 
-function countProseWords(markdown: string): number {
-  const stripped = markdown
-    .replace(/^---[\s\S]*?---\r?\n?/, '')
-    .replace(/^#+\s.*$/gm, '')
-    .replace(/\s+/g, '');
-  return [...stripped].length;
-}
-
 function extractHeadingTitle(markdown: string, fallback: string): string {
   const match = /^#\s+(.+)$/m.exec(markdown);
   return match?.[1]?.trim() || fallback;
-}
-
-function normalizeLf(text: string): string {
-  return text.replace(/\r\n?/g, '\n');
 }
 
 function toStringArray(val: unknown): string[] {
@@ -394,7 +386,6 @@ export async function buildStudioSnapshot(bookRoot: string): Promise<StudioSnaps
 
   const [
     bookYamlRaw,
-    profileYamlRaw,
     premiseRaw,
     castRaw,
     arcRaw,
@@ -409,7 +400,6 @@ export async function buildStudioSnapshot(bookRoot: string): Promise<StudioSnaps
     workspaceStatus,
   ] = await Promise.all([
     readTextOptional(at('book.yaml')),
-    readTextOptional(at('profile/default.yaml')),
     readTextOptional(at('premise.md')),
     readTextOptional(at('cast.md')),
     readTextOptional(at('arc.md')),
@@ -425,23 +415,20 @@ export async function buildStudioSnapshot(bookRoot: string): Promise<StudioSnaps
   ]);
 
   const bookRaw = (bookYamlRaw ? parseYaml(bookYamlRaw) : {}) as Record<string, unknown>;
-  const profileRaw = (profileYamlRaw ? parseYaml(profileYamlRaw) : {}) as Record<string, unknown>;
-  const budgetCfg = (profileRaw.contextBudget ?? {}) as Record<string, unknown>;
-  const axiomsLimit = typeof budgetCfg.maxPinnedAxiomsChars === 'number' ? budgetCfg.maxPinnedAxiomsChars : 1500;
-  const styleLimit = typeof budgetCfg.maxStyleGuideChars === 'number' ? budgetCfg.maxStyleGuideChars : 1200;
-  const targetWordRange: [number, number] | null =
-    Array.isArray((profileRaw.chapterLength as Record<string, unknown> | undefined)?.targetWords)
-      ? ((profileRaw.chapterLength as { targetWords: [number, number] }).targetWords)
-      : [2500, 3500];
+  const profileName = String(bookRaw.profile ?? 'mystery-mid');
+  const genreProfile = await loadGenreProfile(root, profileName).catch(() => null);
+  const targetWordRange: [number, number] | null = genreProfile
+    ? [...genreProfile.pacing.targetWords] as [number, number]
+    : [2500, 3500];
 
-  const parsedAxioms = axiomsRaw ? parseMarkdownWithFrontmatter(axiomsRaw) : { frontmatter: {}, body: '' };
-  const axiomEras = Array.isArray((parsedAxioms.frontmatter as Record<string, unknown>).eras)
-    ? ((parsedAxioms.frontmatter as Record<string, unknown>).eras as Array<{ content?: string }>)
-    : [];
-  const axiomsChars = axiomEras.length
-    ? axiomEras.reduce((sum, era) => sum + [...normalizeLf(String(era.content ?? ''))].length, 0)
-    : [...normalizeLf(axiomsRaw)].length;
-  const styleChars = [...normalizeLf(styleGuideRaw)].length;
+  const budgetConfig = ContextBudgetConfigSchema.parse(bookRaw.contextBudget ?? {});
+  const measuredBudget = await measurePinnedBudget(root, budgetConfig).catch(() => ({
+    axiomsChars: [...axiomsRaw.replace(/\r\n?/g, '\n')].length,
+    axiomsLimit: budgetConfig.maxPinnedAxiomsChars,
+    styleChars: [...styleGuideRaw.replace(/\r\n?/g, '\n')].length,
+    styleLimit: budgetConfig.maxStyleGuideChars,
+  }));
+  const { axiomsChars, axiomsLimit, styleChars, styleLimit } = measuredBudget;
 
   const allGates = (gatesJson && typeof gatesJson === 'object' ? gatesJson : {}) as Record<
     string,
@@ -527,10 +514,11 @@ export async function buildStudioSnapshot(bookRoot: string): Promise<StudioSnaps
     const gate = allGates[`chapter:${id}`] ?? allGates[id] ?? null;
     const summary = summariesJson?.chapters?.[id] ?? null;
     const outlineTitle = outline?.frontmatter?.title ? String(outline.frontmatter.title) : '';
+    const proseBody = parseMarkdownWithFrontmatter(raw).body;
     chapters.push({
       id,
       title: extractHeadingTitle(raw, outlineTitle || id),
-      wordCount: countProseWords(raw),
+      wordCount: countProseWords(proseBody),
       targetWords: targetWordRange,
       prose: raw,
       summary,

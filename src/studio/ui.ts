@@ -1298,7 +1298,7 @@ function renderOutlineView() {
       <div class="row-card">
         <div class="row-card-head">
           <span class="row-card-title">各章字数与双 Critic 审修轮次</span>
-          <span style="font-size:12px;color:var(--ink-muted)">目标区间：2500–3500 汉字（含标点约 3000–4000）</span>
+          <span style="font-size:12px;color:var(--ink-muted)">目标区间：2500–3500 字（与 novel lint 口径一致）</span>
         </div>
         <div class="word-bars" style="margin-top:14px;">
           \${snap.chapters.map(c => {

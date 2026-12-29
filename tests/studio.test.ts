@@ -1,5 +1,7 @@
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { countProseWords } from '../src/domain/lint.js';
+import { getBuiltinGenreProfile } from '../src/domain/profiles.js';
 import { buildStudioSnapshot } from '../src/studio/snapshot.js';
 import { startStudioServer } from '../src/studio/server.js';
 
@@ -21,6 +23,11 @@ describe('novel studio', () => {
     expect(snap.health.dirty).toEqual([]);
     expect(snap.rules.axioms.chars).toBeLessThanOrEqual(snap.rules.axioms.limit);
     expect(snap.rules.styleGuide.chars).toBeLessThanOrEqual(snap.rules.styleGuide.limit);
+
+    // Pin single source of truth: Studio word count matches canonical lint countProseWords
+    const ch1 = snap.chapters[0];
+    expect(ch1?.wordCount).toBe(countProseWords(ch1?.prose ?? ''));
+    expect(getBuiltinGenreProfile('mystery-mid').style.aiCliches).toContain('总而言之');
   });
 
   it('serves HTML UI, JSON snapshot, export, and editor notes CRUD over HTTP', async () => {

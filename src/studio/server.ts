@@ -23,6 +23,14 @@ export interface RunningStudioServer {
   close: () => Promise<void>;
 }
 
+function sendJson(res: http.ServerResponse, status: number, data: unknown): void {
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+  });
+  res.end(JSON.stringify(data));
+}
+
 async function readJsonBody<T = Record<string, unknown>>(req: http.IncomingMessage): Promise<T> {
   const chunks: Buffer[] = [];
   let total = 0;
@@ -91,15 +99,9 @@ export async function startStudioServer(options: StudioServerOptions): Promise<R
 
     if (req.method === 'GET' && reqUrl.pathname === '/api/snapshot') {
       try {
-        const snapshot = await buildStudioSnapshot(bookRoot);
-        res.writeHead(200, {
-          'Content-Type': 'application/json; charset=utf-8',
-          'Cache-Control': 'no-store',
-        });
-        res.end(JSON.stringify(snapshot));
+        sendJson(res, 200, await buildStudioSnapshot(bookRoot));
       } catch (err) {
-        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({ error: (err as Error).message }));
+        sendJson(res, 500, { error: (err as Error).message });
       }
       return;
     }
@@ -115,8 +117,7 @@ export async function startStudioServer(options: StudioServerOptions): Promise<R
         });
         res.end(doc.content);
       } catch (err) {
-        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({ error: (err as Error).message }));
+        sendJson(res, 500, { error: (err as Error).message });
       }
       return;
     }
@@ -128,8 +129,7 @@ export async function startStudioServer(options: StudioServerOptions): Promise<R
         const noteText = String(body.note ?? '').trim();
         const quote = String(body.quote ?? '').trim();
         if (!chapterId || !noteText) {
-          res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-          res.end(JSON.stringify({ error: 'chapterId and note are required' }));
+          sendJson(res, 400, { error: 'chapterId and note are required' });
           return;
         }
         const notes = await readEditorNotes(bookRoot);
@@ -144,11 +144,9 @@ export async function startStudioServer(options: StudioServerOptions): Promise<R
         notes.unshift(created);
         await writeEditorNotes(bookRoot, notes);
         broadcastChange();
-        res.writeHead(201, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify(created));
+        sendJson(res, 201, created);
       } catch (err) {
-        res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({ error: (err as Error).message }));
+        sendJson(res, 400, { error: (err as Error).message });
       }
       return;
     }
@@ -160,18 +158,15 @@ export async function startStudioServer(options: StudioServerOptions): Promise<R
         const notes = await readEditorNotes(bookRoot);
         const target = notes.find((n) => n.id === id);
         if (!target) {
-          res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
-          res.end(JSON.stringify({ error: 'Note not found' }));
+          sendJson(res, 404, { error: 'Note not found' });
           return;
         }
         target.status = body.status === 'resolved' ? 'resolved' : 'open';
         await writeEditorNotes(bookRoot, notes);
         broadcastChange();
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify(target));
+        sendJson(res, 200, target);
       } catch (err) {
-        res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({ error: (err as Error).message }));
+        sendJson(res, 400, { error: (err as Error).message });
       }
       return;
     }
@@ -180,14 +175,11 @@ export async function startStudioServer(options: StudioServerOptions): Promise<R
       try {
         const id = decodeURIComponent(reqUrl.pathname.slice('/api/notes/'.length));
         const notes = await readEditorNotes(bookRoot);
-        const next = notes.filter((n) => n.id !== id);
-        await writeEditorNotes(bookRoot, next);
+        await writeEditorNotes(bookRoot, notes.filter((n) => n.id !== id));
         broadcastChange();
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({ ok: true }));
+        sendJson(res, 200, { ok: true });
       } catch (err) {
-        res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({ error: (err as Error).message }));
+        sendJson(res, 400, { error: (err as Error).message });
       }
       return;
     }
