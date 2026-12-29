@@ -28,6 +28,18 @@ Run examples from the Book root. Substitute real paths, chapter IDs, hashes and 
 
 For a climax or Part ending, use the same first two steps. In step 3 give an isolated Archivist the prose and expanded view to extract and stage evidence. In step 4 run isolated Critics in fresh contexts without the extraction rationale. Only the consistency reviewer sees the staged Delta and expanded Canon. Give the reader reviewer prior reader-visible information and prose. Collect both results before finalization. If the host cannot isolate passes, disclose that limitation and obtain the author's choice before using the default workflow.
 
+## Role-based model routing and brainstorming
+
+When the Host Agent supports per-subagent model selection, assign distinct roles to matching models so prose stays tonally consistent while ideation and critique benefit from cognitive diversity (omit or fall back to `inherit` if a model slug is unavailable on the host):
+
+- **Drafter (main prose voice)**: Keep one consistent Chinese web-fiction voice across normal chapters (`Gemini Helium (Medium)` by default; optionally step up to `Gemini Neon (Medium)` for Part climaxes) so chapter-to-chapter tone never fractures.
+- **Planner Brainstorm (key turns, climaxes, or every 3–5 chapters)**: Before locking `outline/chapters/ch-XXX.md`, spawn two lightweight parallel advisors with different lenses and synthesize the strongest beats into the chapter outline:
+  - *Human & street-wit advisor* (`Gemini Neon (Medium)`): character tension, grounded humor, unexpected grassroots reversals.
+  - *Cold leverage & antagonist advisor* (`Gemini Carbon (Medium)`): ruthless interest calculation, institutional constraints, and the antagonist's sharpest counter-move.
+- **Consistency & Delta Critic**: `Gemini Neon (Medium)` or `Gemini Carbon (Medium)` for strict timeline, accounting, provenance, and `partGuardrails` auditing.
+- **Reader Critic**: `Gemini Hydrogen (Medium)` (heterogeneous from the Drafter) for fresh first-time reader sensitivity to cliché, pacing drag, and voice collapse.
+- **Archivist (State Delta extraction)**: `flash` or `Gemini Helium (Low)` for fast, low-cost structured extraction.
+
 ## Publication sequence
 
 Run each line only when its inputs are ready. Read the staged JSON at the path returned by submit. The reader example illustrates a finding, never a mandatory synthetic observation.
