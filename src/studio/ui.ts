@@ -66,22 +66,14 @@ html, body {
   -webkit-font-smoothing: antialiased;
 }
 
-::selection {
-  background: var(--accent-soft);
-  color: var(--ink);
-}
-
+::selection { background: var(--accent-soft); color: var(--ink); }
 ::-webkit-scrollbar { width: 7px; height: 7px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 4px; }
 ::-webkit-scrollbar-thumb:hover { background: var(--ink-muted); }
 
-button, input {
-  font-family: inherit;
-  color: inherit;
-}
-
-button:focus-visible, input:focus-visible {
+button, input, textarea { font-family: inherit; color: inherit; }
+button:focus-visible, input:focus-visible, textarea:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -104,7 +96,7 @@ button:focus-visible, input:focus-visible {
 }
 
 .brand {
-  padding: 4px 10px 18px;
+  padding: 4px 10px 16px;
   border-bottom: 1px solid var(--border);
   margin-bottom: 14px;
 }
@@ -136,11 +128,7 @@ button:focus-visible, input:focus-visible {
 }
 .live-dot.offline { background: var(--amber); }
 
-.nav-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
+.nav-list { display: flex; flex-direction: column; gap: 4px; }
 
 .nav-item {
   display: flex;
@@ -158,31 +146,10 @@ button:focus-visible, input:focus-visible {
   text-align: left;
   transition: background 140ms ease, color 140ms ease;
 }
-
-.nav-item:hover {
-  background: var(--surface-hover);
-  color: var(--ink);
-}
-
-.nav-item.active {
-  background: var(--surface);
-  color: var(--accent);
-  box-shadow: var(--shadow);
-}
-
-.nav-item svg {
-  width: 16px;
-  height: 16px;
-  flex-shrink: 0;
-}
-
-.nav-count {
-  margin-left: auto;
-  font-size: 12px;
-  color: var(--ink-muted);
-  font-variant-numeric: tabular-nums;
-}
-
+.nav-item:hover { background: var(--surface-hover); color: var(--ink); }
+.nav-item.active { background: var(--surface); color: var(--accent); box-shadow: var(--shadow); }
+.nav-item svg { width: 16px; height: 16px; flex-shrink: 0; }
+.nav-count { margin-left: auto; font-size: 12px; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 .nav-item.active .nav-count { color: var(--accent); }
 
 .rail-footer {
@@ -201,30 +168,25 @@ button:focus-visible, input:focus-visible {
   padding: 0 4px;
 }
 
-.rail-stat-val {
-  font-size: 16px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.2;
-}
+.rail-stat-val { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.25; }
+.rail-stat-lbl { font-size: 11px; color: var(--ink-muted); }
 
-.rail-stat-lbl {
-  font-size: 11px;
-  color: var(--ink-muted);
-}
+.rail-actions { display: flex; gap: 6px; }
 
 .theme-toggle {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  padding: 8px 10px;
+  gap: 6px;
+  padding: 7px 9px;
   border: 1px solid var(--border);
   background: var(--surface);
   border-radius: 8px;
   cursor: pointer;
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--ink-secondary);
+  text-decoration: none;
+  flex: 1;
 }
 .theme-toggle:hover { color: var(--ink); border-color: var(--border-strong); }
 
@@ -240,14 +202,11 @@ button:focus-visible, input:focus-visible {
 /* Reader View */
 .reader-layout {
   display: grid;
-  grid-template-columns: 240px 1fr 310px;
+  grid-template-columns: 236px 1fr 330px;
   height: 100%;
   overflow: hidden;
 }
-
-.reader-layout.inspector-hidden {
-  grid-template-columns: 240px 1fr;
-}
+.reader-layout.inspector-hidden { grid-template-columns: 236px 1fr; }
 
 .chapter-list-pane {
   border-right: 1px solid var(--border);
@@ -265,19 +224,9 @@ button:focus-visible, input:focus-visible {
   justify-content: space-between;
   gap: 8px;
 }
+.pane-title { font-size: 13px; font-weight: 600; color: var(--ink); margin: 0; }
 
-.pane-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ink);
-  margin: 0;
-}
-
-.search-box {
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--border);
-}
-
+.search-box { padding: 10px 12px; border-bottom: 1px solid var(--border); }
 .search-input {
   width: 100%;
   padding: 7px 10px;
@@ -306,147 +255,71 @@ button:focus-visible, input:focus-visible {
   text-align: left;
   transition: background 120ms ease;
 }
-
 .chapter-btn:hover { background: var(--surface-hover); }
 .chapter-btn.active { background: var(--accent-soft); }
-
-.chapter-btn-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  margin-bottom: 3px;
-}
-
-.chapter-id {
-  font-family: var(--mono);
-  font-size: 11px;
-  color: var(--ink-muted);
-}
-
+.chapter-btn-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 3px; }
+.chapter-id { font-family: var(--mono); font-size: 11px; color: var(--ink-muted); }
 .chapter-btn.active .chapter-id { color: var(--accent); }
-
-.chapter-btn-title {
-  font-size: 13.5px;
-  font-weight: 500;
-  color: var(--ink);
-  line-height: 1.4;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.chapter-btn-meta {
-  font-size: 11.5px;
-  color: var(--ink-muted);
-  margin-top: 3px;
-  font-variant-numeric: tabular-nums;
-}
+.chapter-btn-title { font-size: 13.5px; font-weight: 500; color: var(--ink); line-height: 1.4; }
+.chapter-btn-meta { font-size: 11.5px; color: var(--ink-muted); margin-top: 3px; font-variant-numeric: tabular-nums; display: flex; gap: 8px; }
 
 /* Reading Column */
-.prose-pane {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  background: var(--bg);
-}
+.prose-pane { display: flex; flex-direction: column; overflow: hidden; background: var(--bg); }
 
 .reader-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 24px;
+  padding: 10px 22px;
   border-bottom: 1px solid var(--border);
   background: var(--surface);
-  gap: 12px;
+  gap: 10px;
+  flex-wrap: wrap;
 }
-
-.toolbar-group {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
+.toolbar-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 
 .tool-btn {
   border: 1px solid var(--border);
   background: transparent;
-  padding: 5px 10px;
+  padding: 5px 9px;
   border-radius: 6px;
-  font-size: 12.5px;
+  font-size: 12px;
   cursor: pointer;
   color: var(--ink-secondary);
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
-
 .tool-btn:hover { background: var(--surface-hover); color: var(--ink); }
 .tool-btn.active { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.tool-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.tool-btn.primary:hover { opacity: 0.92; }
 
-.prose-scroll {
-  flex: 1;
-  overflow-y: auto;
-  padding: 40px 32px 80px;
-}
-
-.prose-container {
-  max-width: 700px;
-  margin: 0 auto;
-}
-
-.prose-header {
-  margin-bottom: 32px;
-  padding-bottom: 20px;
-  border-bottom: 1px solid var(--border);
-}
-
+.prose-scroll { flex: 1; overflow-y: auto; padding: 38px 32px 80px; }
+.prose-container { max-width: 700px; margin: 0 auto; }
+.prose-header { margin-bottom: 30px; padding-bottom: 18px; border-bottom: 1px solid var(--border); }
 .prose-title {
   font-family: var(--serif);
-  font-size: 28px;
+  font-size: 27px;
   font-weight: 700;
   line-height: 1.3;
-  margin: 0 0 12px;
+  margin: 0 0 10px;
   letter-spacing: -0.02em;
 }
-
-.prose-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-  font-size: 12.5px;
-  color: var(--ink-secondary);
-  font-variant-numeric: tabular-nums;
-}
-
-.prose-body {
-  font-family: var(--serif);
-  font-size: var(--prose-size);
-  line-height: 1.92;
-  color: var(--ink);
-}
-
-.prose-body p {
-  margin: 0 0 1.05em;
-}
-
-.prose-body.indented p {
-  text-indent: 2em;
-}
-
-.prose-body strong { font-weight: 700; color: var(--ink); }
-.prose-body code {
-  font-family: var(--mono);
-  font-size: 0.85em;
-  background: var(--rail);
-  padding: 1px 5px;
-  border-radius: 4px;
-}
+.prose-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; font-size: 12.5px; color: var(--ink-secondary); font-variant-numeric: tabular-nums; }
+.prose-body { font-family: var(--serif); font-size: var(--prose-size); line-height: 1.92; color: var(--ink); }
+.prose-body p { margin: 0 0 1.05em; }
+.prose-body.indented p { text-indent: 2em; }
+.prose-body strong { font-weight: 700; }
+.prose-body code { font-family: var(--mono); font-size: 0.85em; background: var(--rail); padding: 1px 5px; border-radius: 4px; }
 
 .prose-nav {
   display: flex;
   justify-content: space-between;
   align-items: center;
   margin-top: 48px;
-  padding-top: 24px;
+  padding-top: 22px;
   border-top: 1px solid var(--border);
   gap: 12px;
 }
@@ -459,7 +332,7 @@ button:focus-visible, input:focus-visible {
   padding: 16px;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 18px;
 }
 
 .insp-section h3 {
@@ -469,14 +342,12 @@ button:focus-visible, input:focus-visible {
   margin: 0 0 10px;
   padding-bottom: 6px;
   border-bottom: 1px solid var(--border);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
 }
 
-.insp-text {
-  font-size: 13px;
-  line-height: 1.65;
-  color: var(--ink);
-  margin: 0;
-}
+.insp-text { font-size: 13px; line-height: 1.65; color: var(--ink); margin: 0; }
 
 .scene-item {
   padding: 9px 10px;
@@ -485,19 +356,32 @@ button:focus-visible, input:focus-visible {
   margin-bottom: 8px;
   background: var(--bg);
 }
+.scene-item-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; margin-bottom: 4px; }
+.scene-item-body { font-size: 12px; color: var(--ink-secondary); line-height: 1.55; }
 
-.scene-item-head {
+.note-form { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.note-textarea {
+  width: 100%;
+  min-height: 64px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg);
+  font-size: 12.5px;
+  resize: vertical;
+}
+.note-quote-preview {
+  padding: 6px 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--accent-soft);
+  font-family: var(--serif);
+  font-size: 12px;
+  color: var(--ink);
   display: flex;
   justify-content: space-between;
-  font-size: 12.5px;
-  font-weight: 600;
-  margin-bottom: 4px;
-}
-
-.scene-item-body {
-  font-size: 12px;
-  color: var(--ink-secondary);
-  line-height: 1.55;
+  gap: 8px;
+  align-items: start;
 }
 
 /* Badges */
@@ -511,82 +395,39 @@ button:focus-visible, input:focus-visible {
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
-
 .badge-green { background: var(--green-soft); color: var(--green); }
 .badge-amber { background: var(--amber-soft); color: var(--amber); }
 .badge-red { background: var(--accent-soft); color: var(--accent); }
 .badge-blue { background: var(--blue-soft); color: var(--blue); }
 .badge-neutral { background: var(--rail); color: var(--ink-secondary); }
-
 .mono { font-family: var(--mono); font-size: 12px; }
 
-/* Scrollable Dashboard Views */
-.page-scroll {
-  flex: 1;
-  overflow-y: auto;
-  padding: 28px 36px 72px;
-}
+/* Dashboard Pages */
+.page-scroll { flex: 1; overflow-y: auto; padding: 28px 36px 72px; }
+.page-inner { max-width: 1120px; margin: 0 auto; }
+.page-heading { font-family: var(--serif); font-size: 24px; font-weight: 700; margin: 0 0 6px; letter-spacing: -0.02em; }
+.page-sub { font-size: 13.5px; color: var(--ink-secondary); margin: 0 0 22px; }
+.section-block { margin-bottom: 30px; }
+.section-title { font-size: 15px; font-weight: 600; margin: 0 0 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 
-.page-inner {
-  max-width: 1120px;
-  margin: 0 auto;
-}
+/* Graph */
+.graph-wrap { display: grid; grid-template-columns: 1fr 330px; gap: 16px; align-items: start; }
+.graph-box { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px; overflow: hidden; }
+.graph-svg { width: 100%; height: 420px; display: block; }
+.graph-detail { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
 
-.page-heading {
-  font-family: var(--serif);
-  font-size: 24px;
-  font-weight: 700;
-  margin: 0 0 6px;
-  letter-spacing: -0.02em;
-}
-
-.page-sub {
-  font-size: 13.5px;
-  color: var(--ink-secondary);
-  margin: 0 0 24px;
-}
-
-.section-block {
-  margin-bottom: 32px;
-}
-
-.section-title {
-  font-size: 15px;
-  font-weight: 600;
-  margin: 0 0 14px;
+/* Timeline Slider */
+.timeline-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
-}
-
-/* Graph Canvas */
-.graph-wrap {
-  display: grid;
-  grid-template-columns: 1fr 320px;
-  gap: 16px;
-  align-items: start;
-}
-
-.graph-box {
+  gap: 14px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 12px;
-  overflow: hidden;
+  border-radius: 10px;
+  padding: 12px 16px;
+  margin-bottom: 16px;
 }
-
-.graph-svg {
-  width: 100%;
-  height: 400px;
-  display: block;
-}
-
-.graph-detail {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 16px;
-}
+.timeline-bar input[type="range"] { flex: 1; accent-color: var(--accent); cursor: pointer; }
 
 /* Tables */
 .data-table {
@@ -598,7 +439,6 @@ button:focus-visible, input:focus-visible {
   overflow: hidden;
   font-size: 13px;
 }
-
 .data-table th {
   text-align: left;
   padding: 10px 14px;
@@ -608,101 +448,36 @@ button:focus-visible, input:focus-visible {
   background: var(--rail);
   border-bottom: 1px solid var(--border);
 }
-
-.data-table td {
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--border);
-  vertical-align: top;
-}
-
+.data-table td { padding: 10px 14px; border-bottom: 1px solid var(--border); vertical-align: top; }
 .data-table tr:last-child td { border-bottom: 0; }
 
-/* Prewrite Gate Strip */
-.gate-strip {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 10px;
-  margin-bottom: 24px;
-}
+/* Strips & Cards */
+.gate-strip { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-bottom: 22px; }
+.health-strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 24px; }
+.gate-step { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+.gate-step-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+.gate-step-label { font-size: 12px; color: var(--ink-secondary); }
+.health-num { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 4px; }
 
-.gate-step {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 12px 14px;
-}
+.parts-list, .events-list, .foreshadow-list { display: flex; flex-direction: column; gap: 10px; }
+.row-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+.row-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+.row-card-title { font-size: 14.5px; font-weight: 600; }
+.row-card-body { font-size: 13px; color: var(--ink-secondary); line-height: 1.65; }
 
-.gate-step-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 4px;
-}
-
-.gate-step-label {
-  font-size: 12.5px;
-  color: var(--ink-secondary);
-}
-
-/* Parts & Events List */
-.parts-list, .events-list, .foreshadow-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.row-card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 14px 16px;
-}
-
-.row-card-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 6px;
-}
-
-.row-card-title {
-  font-size: 14.5px;
-  font-weight: 600;
-}
-
-.row-card-body {
-  font-size: 13px;
-  color: var(--ink-secondary);
-  line-height: 1.65;
-}
-
-.budget-bar-track {
-  height: 7px;
-  background: var(--rail);
-  border-radius: 999px;
-  overflow: hidden;
-  margin-top: 8px;
-}
-
-.budget-bar-fill {
-  height: 100%;
-  background: var(--green);
-  border-radius: 999px;
-}
-
+.budget-bar-track { height: 7px; background: var(--rail); border-radius: 999px; overflow: hidden; margin-top: 8px; }
+.budget-bar-fill { height: 100%; background: var(--green); border-radius: 999px; }
 .budget-bar-fill.warn { background: var(--amber); }
 .budget-bar-fill.over { background: var(--accent); }
 
-/* Tabs */
-.sub-tabs {
-  display: flex;
-  gap: 6px;
-  border-bottom: 1px solid var(--border);
-  margin-bottom: 20px;
-  padding-bottom: 10px;
-}
+/* Word Chart */
+.word-bars { display: flex; flex-direction: column; gap: 8px; }
+.word-bar-row { display: grid; grid-template-columns: 180px 1fr 120px; align-items: center; gap: 12px; font-size: 12.5px; }
+.word-bar-track { height: 12px; background: var(--rail); border-radius: 6px; overflow: hidden; position: relative; }
+.word-bar-fill { height: 100%; background: var(--blue); border-radius: 6px; }
 
+/* Sub-tabs */
+.sub-tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--border); margin-bottom: 20px; padding-bottom: 10px; flex-wrap: wrap; }
 .sub-tab {
   border: 1px solid transparent;
   background: transparent;
@@ -713,69 +488,41 @@ button:focus-visible, input:focus-visible {
   font-weight: 500;
   color: var(--ink-secondary);
 }
-
 .sub-tab:hover { background: var(--surface-hover); color: var(--ink); }
 .sub-tab.active { background: var(--surface); border-color: var(--border); color: var(--accent); }
 
-/* Markdown Prose Rendering for Canon/Cast/Arc */
-.md-doc {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 28px 34px;
-  max-width: 860px;
-  line-height: 1.78;
-}
-
+/* Markdown Doc */
+.md-doc { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 28px 34px; max-width: 860px; line-height: 1.78; }
 .md-doc h1 { font-family: var(--serif); font-size: 22px; margin: 0 0 16px; }
 .md-doc h2 { font-family: var(--serif); font-size: 17px; margin: 26px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
 .md-doc h3 { font-size: 15px; margin: 18px 0 8px; }
 .md-doc p { margin: 0 0 10px; }
 .md-doc ul, .md-doc ol { margin: 0 0 12px; padding-left: 22px; }
 .md-doc li { margin-bottom: 4px; }
-.md-doc blockquote {
-  margin: 12px 0;
-  padding: 8px 14px;
-  background: var(--bg);
-  border-radius: 6px;
-  color: var(--ink-secondary);
-  font-size: 13px;
-}
-.md-doc table {
-  width: 100%;
-  border-collapse: collapse;
-  margin: 14px 0;
-  font-size: 12.5px;
-}
-.md-doc th, .md-doc td {
-  border: 1px solid var(--border);
-  padding: 7px 10px;
-  text-align: left;
-}
+.md-doc blockquote { margin: 12px 0; padding: 8px 14px; background: var(--bg); border-radius: 6px; color: var(--ink-secondary); font-size: 13px; }
+.md-doc table { width: 100%; border-collapse: collapse; margin: 14px 0; font-size: 12.5px; }
+.md-doc th, .md-doc td { border: 1px solid var(--border); padding: 7px 10px; text-align: left; }
 .md-doc th { background: var(--rail); font-weight: 600; }
 
 .quote-box {
   margin-top: 6px;
-  padding: 8px 12px;
+  padding: 7px 11px;
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 7px;
   font-family: var(--serif);
-  font-size: 13px;
+  font-size: 12.5px;
   color: var(--ink-secondary);
 }
 
-.empty-state {
-  padding: 48px 24px;
-  text-align: center;
-  color: var(--ink-muted);
-}
+.empty-state { padding: 40px 24px; text-align: center; color: var(--ink-muted); font-size: 13px; }
 
 @media (max-width: 1120px) {
   .reader-layout { grid-template-columns: 200px 1fr; }
   .inspector-pane { display: none; }
   .graph-wrap { grid-template-columns: 1fr; }
   .gate-strip { grid-template-columns: repeat(3, 1fr); }
+  .health-strip { grid-template-columns: repeat(2, 1fr); }
 }
 
 @media (max-width: 760px) {
@@ -817,6 +564,11 @@ button:focus-visible, input:focus-visible {
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
         <span>设定与红线</span>
       </button>
+      <button class="nav-item" data-view="health">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+        <span>健康与审计</span>
+        <span class="nav-count" id="navNoteCount">0</span>
+      </button>
     </nav>
 
     <div class="rail-footer">
@@ -829,6 +581,10 @@ button:focus-visible, input:focus-visible {
           <div class="rail-stat-val" id="statForeshadow">0/0</div>
           <div class="rail-stat-lbl">伏笔回收</div>
         </div>
+      </div>
+      <div class="rail-actions">
+        <a class="theme-toggle" href="/api/export?format=txt" download>导出 TXT</a>
+        <a class="theme-toggle" href="/api/export?format=md" download>导出 MD</a>
       </div>
       <button class="theme-toggle" id="themeBtn" type="button">切换灯下暗色</button>
     </div>
@@ -847,6 +603,9 @@ const state = {
   fontSize: 18,
   indented: true,
   selectedEntityId: null,
+  graphMode: 'planned', // 'canon' | 'planned'
+  timelineIdx: null,
+  selectedQuote: '',
   rulesTab: 'premise',
   castTab: 'graph',
   outlineTab: 'events',
@@ -899,11 +658,7 @@ function renderMarkdown(md) {
 
   for (const rawLine of lines) {
     const line = rawLine.trim();
-    if (!line) {
-      flushList();
-      flushTable();
-      continue;
-    }
+    if (!line) { flushList(); flushTable(); continue; }
     if (line.startsWith('|') && line.endsWith('|')) {
       flushList();
       inTable = true;
@@ -958,7 +713,33 @@ function stanceBadge(stance) {
 
 function entityName(id) {
   const ent = state.snapshot?.entities?.find(e => e.id === id);
-  return ent ? ent.name : id;
+  if (ent) return ent.name;
+  const pl = state.snapshot?.plannedCast?.find(p => p.id === id);
+  return pl ? pl.name : (id || '');
+}
+
+function formatMutation(m) {
+  if (m.type === 'character.possession.add') {
+    return '<strong>' + esc(entityName(m.characterId)) + '</strong> 获得物件 <span class="badge badge-amber">' + esc(entityName(m.itemId)) + '</span>';
+  }
+  if (m.type === 'character.possession.remove') {
+    return '<strong>' + esc(entityName(m.characterId)) + '</strong> 移交物件 <span class="badge badge-neutral">' + esc(entityName(m.itemId)) + '</span>';
+  }
+  if (m.type === 'character.location') {
+    return '<strong>' + esc(entityName(m.characterId)) + '</strong> 位于 <span class="badge badge-blue">' + esc(entityName(m.locationId)) + '</span>';
+  }
+  if (m.type === 'epistemic.belief') {
+    return '<strong>' + esc(entityName(m.holderId)) + '</strong> 对 <span class="mono">' + esc(m.propositionId) + '</span> ' + stanceBadge(m.stance);
+  }
+  return '<span class="mono">' + esc(m.type) + '</span>';
+}
+
+function fmtTime(iso) {
+  if (!iso) return '';
+  try {
+    const d = new Date(iso);
+    return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  } catch { return iso; }
 }
 
 function updateChrome() {
@@ -969,6 +750,8 @@ function updateChrome() {
   document.getElementById('navChapterCount').textContent = String(snap.stats.chapterCount);
   document.getElementById('navEntityCount').textContent = String(snap.stats.entityCount);
   document.getElementById('navEventCount').textContent = String(snap.stats.eventCount);
+  const issues = snap.health.dirty.length + snap.health.stale.length + snap.stats.openNoteCount;
+  document.getElementById('navNoteCount').textContent = String(issues);
   document.getElementById('statWords').textContent = snap.stats.totalWords.toLocaleString('zh-CN');
   const totalFs = snap.stats.openForeshadowCount + snap.stats.paidOffForeshadowCount;
   document.getElementById('statForeshadow').textContent = snap.stats.paidOffForeshadowCount + '/' + totalFs;
@@ -1002,14 +785,21 @@ function renderReadView() {
     const active = c.id === ch.id ? ' active' : '';
     const gStatus = c.gate?.status || 'draft';
     const dotColor = gStatus === 'approved' ? 'var(--green)' : 'var(--amber)';
+    const openNotes = (snap.notes || []).filter(n => n.chapterId === c.id && n.status === 'open').length;
     return \`
       <button class="chapter-btn\${active}" data-ch="\${esc(c.id)}">
         <div class="chapter-btn-top">
           <span class="chapter-id">\${esc(c.id)}</span>
-          <span style="width:6px;height:6px;border-radius:50%;background:\${dotColor};"></span>
+          <span style="display:flex;align-items:center;gap:5px;">
+            \${openNotes ? '<span class="badge badge-red" style="padding:0 5px;font-size:10px;">' + openNotes + '批注</span>' : ''}
+            <span style="width:6px;height:6px;border-radius:50%;background:\${dotColor};"></span>
+          </span>
         </div>
         <div class="chapter-btn-title">\${esc(c.title)}</div>
-        <div class="chapter-btn-meta">\${c.wordCount.toLocaleString('zh-CN')} 字</div>
+        <div class="chapter-btn-meta">
+          <span>\${c.wordCount.toLocaleString('zh-CN')} 字</span>
+          \${c.submitCount > 1 ? '<span>' + c.submitCount + '轮审修</span>' : ''}
+        </div>
       </button>
     \`;
   }).join('');
@@ -1020,6 +810,8 @@ function renderReadView() {
   const chFs = snap.foreshadows.flatMap(f =>
     f.events.filter(e => e.chapterId === ch.id).map(e => ({ ...e, threadStatus: f.status }))
   );
+  const chMutations = (ch.deltas || []).flatMap(d => (d.mutations || []).map(m => ({ ...m, sceneId: d.sceneId })));
+  const chNotes = (snap.notes || []).filter(n => n.chapterId === ch.id);
 
   const inspectorHtml = state.inspectorOpen ? \`
     <aside class="inspector-pane">
@@ -1028,14 +820,54 @@ function renderReadView() {
         <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
           \${gateBadge(ch.gate?.status)}
           \${latestReport ? '<span class="badge badge-blue">双审 ' + esc(latestReport.verdict) + '</span>' : '<span class="badge badge-neutral">暂无评审</span>'}
+          \${ch.submitCount ? '<span class="badge badge-neutral">共提交 ' + ch.submitCount + ' 轮</span>' : ''}
         </div>
         \${latestReport ? \`
           <div style="font-size:12px;color:var(--ink-secondary);">
             维度：\${(latestReport.requiredDimensions || []).map(d => '<span class="mono">' + esc(d) + '</span>').join(' · ')}
-            <br/>第 \${esc(latestReport.round)} 轮 · 阻塞项：\${(latestReport.findings || []).length}
+            · 阻塞项：\${(latestReport.findings || []).length}
           </div>
         \` : ''}
       </div>
+
+      <div class="insp-section">
+        <h3>总编批注（\${chNotes.length}）<span style="font-weight:400;font-size:11px;color:var(--ink-muted)">选中正文可摘录</span></h3>
+        <div class="note-form">
+          \${state.selectedQuote ? \`
+            <div class="note-quote-preview">
+              <span>“\${esc(state.selectedQuote.slice(0, 90))}\${state.selectedQuote.length > 90 ? '…' : ''}”</span>
+              <button class="tool-btn" id="clearQuoteBtn" style="padding:1px 6px;">×</button>
+            </div>
+          \` : ''}
+          <textarea class="note-textarea" id="noteInput" placeholder="输入修改意见或观感（存入 .novel/studio-notes.json，供 4 窗口读取）…"></textarea>
+          <button class="tool-btn primary" id="addNoteBtn" type="button" style="justify-content:center;">保存批注到本章</button>
+        </div>
+        \${chNotes.map(n => \`
+          <div class="scene-item" style="\${n.status === 'resolved' ? 'opacity:0.6;' : ''}">
+            <div class="scene-item-head">
+              <span class="badge \${n.status === 'resolved' ? 'badge-green' : 'badge-red'}">\${n.status === 'resolved' ? '已处理' : '待处理'}</span>
+              <div style="display:flex;gap:4px;">
+                <button class="tool-btn" data-toggle-note="\${esc(n.id)}" data-next-status="\${n.status === 'resolved' ? 'open' : 'resolved'}" style="padding:2px 6px;font-size:11px;">\${n.status === 'resolved' ? '重开' : '完成'}</button>
+                <button class="tool-btn" data-del-note="\${esc(n.id)}" style="padding:2px 6px;font-size:11px;">删</button>
+              </div>
+            </div>
+            \${n.quote ? '<div class="quote-box" style="margin:4px 0 6px;font-size:11.5px;">“' + esc(n.quote) + '”</div>' : ''}
+            <div class="scene-item-body" style="color:var(--ink);">\${esc(n.note)}</div>
+          </div>
+        \`).join('')}
+      </div>
+
+      \${chMutations.length ? \`
+        <div class="insp-section">
+          <h3>本章状态变更（\${chMutations.length}）</h3>
+          \${chMutations.map(m => \`
+            <div class="scene-item">
+              <div class="scene-item-body" style="color:var(--ink);">\${formatMutation(m)}</div>
+              \${m.evidenceQuote ? '<div class="quote-box" style="font-size:11.5px;">“' + esc(m.evidenceQuote.slice(0, 80)) + (m.evidenceQuote.length > 80 ? '…' : '') + '”</div>' : ''}
+            </div>
+          \`).join('')}
+        </div>
+      \` : ''}
 
       \${ch.summary ? \`
         <div class="insp-section">
@@ -1114,7 +946,7 @@ function renderReadView() {
                 \${ch.outline?.frontmatter?.eventIds ? '<span>事件：' + esc((ch.outline.frontmatter.eventIds || []).join(', ')) + '</span>' : ''}
               </div>
             </header>
-            <div class="prose-body \${state.indented ? 'indented' : ''}" style="--prose-size:\${state.fontSize}px">
+            <div class="prose-body \${state.indented ? 'indented' : ''}" id="proseBody" style="--prose-size:\${state.fontSize}px">
               \${renderProse(ch.prose)}
             </div>
             <footer class="prose-nav">
@@ -1130,23 +962,30 @@ function renderReadView() {
   \`;
 }
 
-function buildRelationshipGraphSvg(snap) {
+function buildRelationshipGraphSvg(snap, activeState) {
   const entities = snap.entities || [];
-  if (!entities.length) return '<div class="empty-state">尚未建立实体卡（canon/entities/）</div>';
+  const plannedOnly = state.graphMode === 'planned'
+    ? (snap.plannedCast || []).filter(p => !p.inCanon).map(p => ({
+        id: p.id,
+        type: 'planned_character',
+        name: p.name,
+        subtitle: p.subtitle,
+        identity: p.identity,
+        links: ['char:chen-ye'],
+      }))
+    : [];
 
-  const W = 680, H = 400, cx = W / 2, cy = H / 2;
-  const rx = 225, ry = 140;
-  const nodes = entities.map((e, i) => {
-    const angle = (Math.PI * 2 * i) / entities.length - Math.PI / 2;
-    return {
-      ...e,
-      x: cx + rx * Math.cos(angle),
-      y: cy + ry * Math.sin(angle),
-    };
+  const allNodes = [...entities, ...plannedOnly];
+  if (!allNodes.length) return '<div class="empty-state">尚未建立实体卡（canon/entities/）</div>';
+
+  const W = 700, H = 420, cx = W / 2, cy = H / 2;
+  const rx = 235, ry = 152;
+  const nodes = allNodes.map((e, i) => {
+    const angle = (Math.PI * 2 * i) / allNodes.length - Math.PI / 2;
+    return { ...e, x: cx + rx * Math.cos(angle), y: cy + ry * Math.sin(angle) };
   });
   const byId = new Map(nodes.map(n => [n.id, n]));
 
-  // Build deduplicated edges from links + live state possessions/locations
   const edgeMap = new Map();
   const addEdge = (from, to, label, kind) => {
     if (!byId.has(from) || !byId.has(to) || from === to) return;
@@ -1154,12 +993,13 @@ function buildRelationshipGraphSvg(snap) {
     if (!edgeMap.has(key)) edgeMap.set(key, { from, to, label, kind });
   };
 
-  for (const e of entities) {
+  for (const e of allNodes) {
     for (const target of e.links || []) {
-      addEdge(e.id, target, '', 'link');
+      const lbl = e.type === 'planned_character' ? '待交锋' : '';
+      addEdge(e.id, target, lbl, e.type === 'planned_character' ? 'planned' : 'link');
     }
   }
-  const chars = snap.state?.characters || {};
+  const chars = activeState?.characters || {};
   for (const [cid, cstate] of Object.entries(chars)) {
     if (cstate.location) addEdge(cid, cstate.location, '位于', 'loc');
     for (const item of cstate.possessions || []) {
@@ -1170,6 +1010,7 @@ function buildRelationshipGraphSvg(snap) {
   const edges = [...edgeMap.values()];
   const colorFor = (type) => {
     if (type === 'character') return 'var(--accent)';
+    if (type === 'planned_character') return 'var(--ink-muted)';
     if (type === 'location') return 'var(--blue)';
     if (type === 'item') return 'var(--amber)';
     return 'var(--green)';
@@ -1180,11 +1021,12 @@ function buildRelationshipGraphSvg(snap) {
     const b = byId.get(ed.to);
     const isSel = state.selectedEntityId && (ed.from === state.selectedEntityId || ed.to === state.selectedEntityId);
     const stroke = isSel ? 'var(--accent)' : 'var(--border-strong)';
-    const opacity = state.selectedEntityId && !isSel ? '0.25' : '0.85';
+    const opacity = state.selectedEntityId && !isSel ? '0.2' : '0.85';
     const mx = (a.x + b.x) / 2;
     const my = (a.y + b.y) / 2;
+    const dash = ed.kind === 'link' ? '' : ed.kind === 'planned' ? '2 4' : '4 3';
     return \`
-      <line x1="\${a.x}" y1="\${a.y}" x2="\${b.x}" y2="\${b.y}" stroke="\${stroke}" stroke-width="\${isSel ? 2 : 1.25}" stroke-opacity="\${opacity}" stroke-dasharray="\${ed.kind === 'link' ? '' : '4 3'}" />
+      <line x1="\${a.x}" y1="\${a.y}" x2="\${b.x}" y2="\${b.y}" stroke="\${stroke}" stroke-width="\${isSel ? 2 : 1.25}" stroke-opacity="\${opacity}" stroke-dasharray="\${dash}" />
       \${ed.label ? '<text x="' + mx + '" y="' + (my - 4) + '" text-anchor="middle" font-size="10.5" fill="var(--ink-muted)">' + esc(ed.label) + '</text>' : ''}
     \`;
   }).join('');
@@ -1192,63 +1034,87 @@ function buildRelationshipGraphSvg(snap) {
   const nodeSvg = nodes.map(n => {
     const isSel = n.id === state.selectedEntityId;
     const c = colorFor(n.type);
-    const typeLabel = n.type === 'character' ? '人物' : n.type === 'location' ? '地点' : n.type === 'item' ? '道具' : n.type;
+    const isPlanned = n.type === 'planned_character';
+    const typeLabel = n.type === 'character' ? '已出场' : isPlanned ? '待出场' : n.type === 'location' ? '地点' : '道具';
     return \`
       <g class="graph-node" data-entity="\${esc(n.id)}" style="cursor:pointer;">
-        <circle cx="\${n.x}" cy="\${n.y}" r="\${isSel ? 28 : 23}" fill="var(--surface)" stroke="\${c}" stroke-width="\${isSel ? 3 : 2}" />
-        <text x="\${n.x}" y="\${n.y + 4}" text-anchor="middle" font-size="12" font-weight="600" fill="var(--ink)">\${esc(n.name.slice(0, 5))}</text>
-        <text x="\${n.x}" y="\${n.y + 40}" text-anchor="middle" font-size="11" fill="var(--ink-secondary)">\${esc(n.name)} · \${typeLabel}</text>
+        <circle cx="\${n.x}" cy="\${n.y}" r="\${isSel ? 27 : 22}" fill="var(--surface)" stroke="\${c}" stroke-width="\${isSel ? 3 : 1.8}" stroke-dasharray="\${isPlanned ? '4 3' : ''}" />
+        <text x="\${n.x}" y="\${n.y + 4}" text-anchor="middle" font-size="12" font-weight="600" fill="var(--ink)">\${esc(n.name.slice(0, 4))}</text>
+        <text x="\${n.x}" y="\${n.y + 39}" text-anchor="middle" font-size="11" fill="var(--ink-secondary)">\${esc(n.name)} · \${typeLabel}</text>
       </g>
     \`;
   }).join('');
 
-  return \`
-    <svg class="graph-svg" viewBox="0 0 \${W} \${H}" role="img" aria-label="实体与人物关系图">
-      \${edgeSvg}
-      \${nodeSvg}
-    </svg>
-  \`;
+  return \`<svg class="graph-svg" viewBox="0 0 \${W} \${H}" role="img" aria-label="实体与人物关系图">\${edgeSvg}\${nodeSvg}</svg>\`;
 }
 
 function renderCastView() {
   const snap = state.snapshot;
+  const timeline = snap.stateTimeline || [];
+  const maxIdx = Math.max(0, timeline.length - 1);
+  if (state.timelineIdx === null || state.timelineIdx > maxIdx) state.timelineIdx = maxIdx;
+  const activePoint = timeline[state.timelineIdx] || null;
+  const activeChars = activePoint ? activePoint.characters : (snap.state?.characters || {});
+  const activeBeliefs = activePoint ? activePoint.beliefs : (snap.state?.epistemic?.beliefs || []);
+
   const entities = snap.entities || [];
   if (!state.selectedEntityId && entities.length) state.selectedEntityId = entities[0].id;
-  const sel = entities.find(e => e.id === state.selectedEntityId) || null;
-  const chars = snap.state?.characters || {};
-  const beliefs = snap.state?.epistemic?.beliefs || [];
+  const selEntity = entities.find(e => e.id === state.selectedEntityId) || null;
+  const selPlanned = !selEntity ? (snap.plannedCast || []).find(p => p.id === state.selectedEntityId) : null;
 
   const subNav = \`
     <div class="sub-tabs">
-      <button class="sub-tab \${state.castTab === 'graph' ? 'active' : ''}" data-cast-tab="graph">关系拓扑与实时状态</button>
-      <button class="sub-tab \${state.castTab === 'epistemic' ? 'active' : ''}" data-cast-tab="epistemic">知识边界审计（\${beliefs.length}）</button>
+      <button class="sub-tab \${state.castTab === 'graph' ? 'active' : ''}" data-cast-tab="graph">关系拓扑与时间轴回放</button>
+      <button class="sub-tab \${state.castTab === 'epistemic' ? 'active' : ''}" data-cast-tab="epistemic">知识边界审计（\${activeBeliefs.length}）</button>
       <button class="sub-tab \${state.castTab === 'bible' ? 'active' : ''}" data-cast-tab="bible">完整人物小传（cast.md）</button>
     </div>
   \`;
 
+  const timelineHtml = timeline.length ? \`
+    <div class="timeline-bar">
+      <strong style="font-size:12.5px;white-space:nowrap;">世界状态回放</strong>
+      <input type="range" id="timelineSlider" min="0" max="\${maxIdx}" value="\${state.timelineIdx}" />
+      <span class="badge badge-blue mono">\${esc(activePoint.chapterId)} · \${esc(activePoint.asOfStoryTime)}</span>
+    </div>
+  \` : '';
+
   let body = '';
   if (state.castTab === 'graph') {
-    const detailHtml = sel ? \`
-      <div class="graph-detail">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
-          <strong style="font-size:16px;">\${esc(sel.name)}</strong>
-          <span class="badge badge-neutral mono">\${esc(sel.id)}</span>
-        </div>
-        \${sel.aliases.length ? '<div style="font-size:12px;color:var(--ink-muted);margin-bottom:10px;">别名：' + esc(sel.aliases.join(' / ')) + '</div>' : ''}
-        \${sel.eras.map(er => '<p style="font-size:13px;line-height:1.65;margin:0 0 10px;">' + esc(er.content || '') + '</p>').join('')}
-        \${sel.body ? '<p style="font-size:12.5px;color:var(--ink-secondary);line-height:1.6;margin:0 0 12px;">' + esc(sel.body) + '</p>' : ''}
-        \${chars[sel.id] ? \`
-          <div style="padding-top:10px;border-top:1px solid var(--border);font-size:12.5px;">
-            <div style="margin-bottom:6px;">当前位置：<span class="mono">\${esc(entityName(chars[sel.id].location || '未知'))}</span></div>
-            <div>随身持有：\${(chars[sel.id].possessions || []).length
-              ? chars[sel.id].possessions.map(p => '<span class="badge badge-amber" style="margin:2px 4px 2px 0;">' + esc(entityName(p)) + '</span>').join('')
-              : '<span style="color:var(--ink-muted)">无</span>'}</div>
+    let detailHtml = '<div class="graph-detail"><div class="empty-state">点击左侧节点查看详情</div></div>';
+    if (selEntity) {
+      detailHtml = \`
+        <div class="graph-detail">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+            <strong style="font-size:16px;">\${esc(selEntity.name)}</strong>
+            <span class="badge badge-neutral mono">\${esc(selEntity.id)}</span>
           </div>
-        \` : ''}
-      </div>
-    \` : '<div class="graph-detail"><div class="empty-state">点击左侧节点查看详情</div></div>';
+          \${selEntity.aliases.length ? '<div style="font-size:12px;color:var(--ink-muted);margin-bottom:10px;">别名：' + esc(selEntity.aliases.join(' / ')) + '</div>' : ''}
+          \${selEntity.eras.map(er => '<p style="font-size:13px;line-height:1.65;margin:0 0 10px;">' + esc(er.content || '') + '</p>').join('')}
+          \${selEntity.body ? '<p style="font-size:12.5px;color:var(--ink-secondary);line-height:1.6;margin:0 0 12px;">' + esc(selEntity.body) + '</p>' : ''}
+          \${activeChars[selEntity.id] ? \`
+            <div style="padding-top:10px;border-top:1px solid var(--border);font-size:12.5px;">
+              <div style="margin-bottom:6px;">截至 \${esc(activePoint?.chapterId || '当前')} 位置：<span class="mono">\${esc(entityName(activeChars[selEntity.id].location || '未知'))}</span></div>
+              <div>随身持有：\${(activeChars[selEntity.id].possessions || []).length
+                ? activeChars[selEntity.id].possessions.map(p => '<span class="badge badge-amber" style="margin:2px 4px 2px 0;">' + esc(entityName(p)) + '</span>').join('')
+                : '<span style="color:var(--ink-muted)">无</span>'}</div>
+            </div>
+          \` : ''}
+        </div>
+      \`;
+    } else if (selPlanned) {
+      detailHtml = \`
+        <div class="graph-detail">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+            <strong style="font-size:16px;">\${esc(selPlanned.name)}</strong>
+            <span class="badge badge-amber">规划待出场</span>
+          </div>
+          <div style="font-size:12.5px;color:var(--ink-secondary);margin-bottom:10px;">\${esc(selPlanned.subtitle)}</div>
+          <p style="font-size:13px;line-height:1.65;margin:0;"><strong>开局身份：</strong>\${esc(selPlanned.identity || '详见完整人物小传')}</p>
+        </div>
+      \`;
+    }
 
-    const stateRows = Object.entries(chars).map(([cid, st]) => \`
+    const stateRows = Object.entries(activeChars).map(([cid, st]) => \`
       <tr>
         <td><strong>\${esc(entityName(cid))}</strong> <span class="mono" style="color:var(--ink-muted)">\${esc(cid)}</span></td>
         <td>\${st.alive ? '<span class="badge badge-green">活跃</span>' : '<span class="badge badge-red">退场</span>'}</td>
@@ -1258,15 +1124,23 @@ function renderCastView() {
     \`).join('');
 
     body = \`
+      \${timelineHtml}
       <div class="section-block">
+        <div class="section-title">
+          <span>关系与道具拓扑图</span>
+          <div style="display:flex;gap:6px;">
+            <button class="tool-btn \${state.graphMode === 'planned' ? 'active' : ''}" data-graph-mode="planned">全卷核心人物（含待出场）</button>
+            <button class="tool-btn \${state.graphMode === 'canon' ? 'active' : ''}" data-graph-mode="canon">仅已出场实体</button>
+          </div>
+        </div>
         <div class="graph-wrap">
-          <div class="graph-box">\${buildRelationshipGraphSvg(snap)}</div>
+          <div class="graph-box">\${buildRelationshipGraphSvg(snap, { characters: activeChars })}</div>
           \${detailHtml}
         </div>
       </div>
 
       <div class="section-block">
-        <h2 class="section-title">实时角色状态与持有物（截至 \${esc(snap.state?.asOfStoryTime || '开局')}）</h2>
+        <h2 class="section-title">角色状态与持有物（截至 \${esc(activePoint?.chapterId || '最新')}）</h2>
         <table class="data-table">
           <thead><tr><th>角色</th><th>状态</th><th>当前位置</th><th>持有关键物件</th></tr></thead>
           <tbody>\${stateRows || '<tr><td colspan="4" class="empty-state">暂无状态记录</td></tr>'}</tbody>
@@ -1274,7 +1148,7 @@ function renderCastView() {
       </div>
     \`;
   } else if (state.castTab === 'epistemic') {
-    const rows = beliefs.map(b => \`
+    const rows = activeBeliefs.map(b => \`
       <tr>
         <td><strong>\${esc(entityName(b.holderId))}</strong></td>
         <td class="mono">\${esc(b.propositionId)}</td>
@@ -1283,9 +1157,10 @@ function renderCastView() {
       </tr>
     \`).join('');
     body = \`
+      \${timelineHtml}
       <div class="section-block">
         <table class="data-table">
-          <thead><tr><th>角色</th><th>命题 ID</th><th>当前认知状态</th><th>世界真相</th></tr></thead>
+          <thead><tr><th>角色</th><th>命题 ID</th><th>截至 \${esc(activePoint?.chapterId || '当前')} 认知状态</th><th>世界真相</th></tr></thead>
           <tbody>\${rows || '<tr><td colspan="4" class="empty-state">暂无知识边界记录</td></tr>'}</tbody>
         </table>
       </div>
@@ -1297,8 +1172,8 @@ function renderCastView() {
   return \`
     <div class="page-scroll">
       <div class="page-inner">
-        <h1 class="page-heading">人物、关系与实时世界状态</h1>
-        <p class="page-sub">数据直接读取自 canon/entities 与 .novel/state/materialized/latest.json，随章节提交实时更新。</p>
+        <h1 class="page-heading">人物、关系与世界状态回放</h1>
+        <p class="page-sub">支持按章节回放人物位置、持有物与知识边界，并可切换查看规划中即将登场的双女主与对手。</p>
         \${subNav}
         \${body}
       </div>
@@ -1338,6 +1213,7 @@ function renderOutlineView() {
       <button class="sub-tab \${state.outlineTab === 'events' ? 'active' : ''}" data-outline-tab="events">当前卷事件链（\${snap.events.length}）</button>
       <button class="sub-tab \${state.outlineTab === 'parts' ? 'active' : ''}" data-outline-tab="parts">全书分卷地图（\${snap.parts.length}）</button>
       <button class="sub-tab \${state.outlineTab === 'foreshadow' ? 'active' : ''}" data-outline-tab="foreshadow">伏笔账本（\${snap.foreshadows.length}）</button>
+      <button class="sub-tab \${state.outlineTab === 'pacing' ? 'active' : ''}" data-outline-tab="pacing">字数与修订走势</button>
     </div>
   \`;
 
@@ -1365,22 +1241,27 @@ function renderOutlineView() {
       </div>
     \`).join('') + '</div>';
   } else if (state.outlineTab === 'parts') {
-    body = '<div class="parts-list">' + snap.parts.map(pt => \`
-      <div class="row-card">
-        <div class="row-card-head">
-          <div>
-            <span class="mono" style="color:var(--ink-muted);margin-right:8px;">\${esc(pt.id)}</span>
-            <span class="row-card-title">\${esc(pt.title)}</span>
+    body = '<div class="parts-list">' + snap.parts.map((pt, i) => {
+      const done = i === 0 ? snap.stats.chapterCount : 0;
+      const pct = pt.minChapters ? Math.min(100, Math.round((done / pt.minChapters) * 100)) : 0;
+      return \`
+        <div class="row-card">
+          <div class="row-card-head">
+            <div>
+              <span class="mono" style="color:var(--ink-muted);margin-right:8px;">\${esc(pt.id)}</span>
+              <span class="row-card-title">\${esc(pt.title)}</span>
+            </div>
+            \${pt.minChapters ? '<span class="badge badge-neutral">' + done + ' / ' + pt.minChapters + '–' + pt.maxChapters + ' 章</span>' : ''}
           </div>
-          \${pt.minChapters ? '<span class="badge badge-neutral">' + pt.minChapters + '–' + pt.maxChapters + ' 章</span>' : ''}
+          <div class="row-card-body">
+            \${pt.arcGoal ? '<div><strong>阶段目标：</strong>' + esc(pt.arcGoal) + '</div>' : ''}
+            \${pt.climax ? '<div style="margin-top:4px;"><strong>卷末高潮：</strong>' + esc(pt.climax) + '</div>' : ''}
+            \${pt.minChapters ? '<div class="budget-bar-track"><div class="budget-bar-fill" style="width:' + pct + '%"></div></div>' : ''}
+          </div>
         </div>
-        <div class="row-card-body">
-          \${pt.arcGoal ? '<div><strong>阶段目标：</strong>' + esc(pt.arcGoal) + '</div>' : ''}
-          \${pt.climax ? '<div style="margin-top:4px;"><strong>卷末高潮：</strong>' + esc(pt.climax) + '</div>' : ''}
-        </div>
-      </div>
-    \`).join('') + '</div>';
-  } else {
+      \`;
+    }).join('') + '</div>';
+  } else if (state.outlineTab === 'foreshadow') {
     body = '<div class="foreshadow-list">' + (snap.foreshadows.length ? snap.foreshadows.map(fs => {
       const badge = fs.status === 'paid_off'
         ? '<span class="badge badge-green">已回收</span>'
@@ -1411,6 +1292,31 @@ function renderOutlineView() {
         </div>
       \`;
     }).join('') : '<div class="empty-state">暂无伏笔记录</div>') + '</div>';
+  } else {
+    const maxW = Math.max(4500, ...snap.chapters.map(c => c.wordCount));
+    body = \`
+      <div class="row-card">
+        <div class="row-card-head">
+          <span class="row-card-title">各章字数与双 Critic 审修轮次</span>
+          <span style="font-size:12px;color:var(--ink-muted)">目标区间：2500–3500 汉字（含标点约 3000–4000）</span>
+        </div>
+        <div class="word-bars" style="margin-top:14px;">
+          \${snap.chapters.map(c => {
+            const pct = Math.min(100, Math.round((c.wordCount / maxW) * 100));
+            return \`
+              <div class="word-bar-row">
+                <button class="tool-btn" data-jump-ch="\${esc(c.id)}" style="justify-content:flex-start;border:0;padding:2px 4px;font-weight:500;">\${esc(c.id)} · \${esc(c.title.slice(0, 10))}</button>
+                <div class="word-bar-track"><div class="word-bar-fill" style="width:\${pct}%"></div></div>
+                <div style="text-align:right;font-variant-numeric:tabular-nums;">
+                  <strong>\${c.wordCount.toLocaleString('zh-CN')}</strong> 字
+                  <span style="color:var(--ink-muted);margin-left:4px;">\${c.submitCount || 1}轮</span>
+                </div>
+              </div>
+            \`;
+          }).join('')}
+        </div>
+      </div>
+    \`;
   }
 
   return \`
@@ -1474,6 +1380,81 @@ function renderRulesView() {
   \`;
 }
 
+function renderHealthView() {
+  const snap = state.snapshot;
+  const h = snap.health;
+  const openNotes = (snap.notes || []).filter(n => n.status === 'open');
+  const audit = snap.audit || [];
+
+  return \`
+    <div class="page-scroll">
+      <div class="page-inner">
+        <h1 class="page-heading">工作区健康、批注汇总与审计流水</h1>
+        <p class="page-sub">实时映射 novel status 健康指标与 .novel/audit.jsonl 完整操作日志（Profile：\${esc(h.profile)}）。</p>
+
+        <div class="health-strip">
+          <div class="gate-step">
+            <div class="gate-step-label">人工改脏文件（Dirty）</div>
+            <div class="health-num" style="color:\${h.dirty.length ? 'var(--accent)' : 'var(--green)'}">\${h.dirty.length}</div>
+          </div>
+          <div class="gate-step">
+            <div class="gate-step-label">下游过期章节（Stale）</div>
+            <div class="health-num" style="color:\${h.stale.length ? 'var(--amber)' : 'var(--green)'}">\${h.stale.length}</div>
+          </div>
+          <div class="gate-step">
+            <div class="gate-step-label">未排期伏笔</div>
+            <div class="health-num" style="color:\${h.unscheduledForeshadow.length ? 'var(--amber)' : 'var(--green)'}">\${h.unscheduledForeshadow.length}</div>
+          </div>
+          <div class="gate-step">
+            <div class="gate-step-label">待处理总编批注</div>
+            <div class="health-num" style="color:\${openNotes.length ? 'var(--accent)' : 'var(--green)'}">\${openNotes.length}</div>
+          </div>
+        </div>
+
+        <div class="section-block">
+          <h2 class="section-title">待处理总编批注（\${openNotes.length}）</h2>
+          \${openNotes.length ? \`
+            <table class="data-table">
+              <thead><tr><th>章节</th><th>摘录与意见</th><th>时间</th><th>操作</th></tr></thead>
+              <tbody>
+                \${openNotes.map(n => \`
+                  <tr>
+                    <td><button class="tool-btn mono" data-jump-ch="\${esc(n.chapterId)}">\${esc(n.chapterId)}</button></td>
+                    <td>
+                      \${n.quote ? '<div style="font-family:var(--serif);font-size:12px;color:var(--ink-secondary);margin-bottom:4px;">“' + esc(n.quote) + '”</div>' : ''}
+                      <div>\${esc(n.note)}</div>
+                    </td>
+                    <td class="mono" style="color:var(--ink-muted);white-space:nowrap;">\${esc(fmtTime(n.createdAt))}</td>
+                    <td><button class="tool-btn" data-toggle-note="\${esc(n.id)}" data-next-status="resolved">标为已处理</button></td>
+                  </tr>
+                \`).join('')}
+              </tbody>
+            </table>
+          \` : '<div class="row-card"><span style="color:var(--ink-muted)">当前无待处理批注。可在「正文阅读」页选中任意段落添加批注。</span></div>'}
+        </div>
+
+        <div class="section-block">
+          <h2 class="section-title">全链路审计流水（最近 \${audit.length} 条）</h2>
+          <table class="data-table">
+            <thead><tr><th>时间</th><th>执行者</th><th>动作</th><th>目标</th><th>摘要</th></tr></thead>
+            <tbody>
+              \${audit.map(a => \`
+                <tr>
+                  <td class="mono" style="color:var(--ink-muted);white-space:nowrap;">\${esc(fmtTime(a.timestamp))}</td>
+                  <td><span class="badge badge-neutral">\${esc(a.actor)}</span></td>
+                  <td class="mono">\${esc(a.action)}</td>
+                  <td class="mono">\${esc(a.target)}</td>
+                  <td style="color:var(--ink-secondary)">\${esc(a.summary || '-')}</td>
+                </tr>
+              \`).join('') || '<tr><td colspan="5" class="empty-state">暂无审计记录</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  \`;
+}
+
 function render() {
   if (!state.snapshot) return;
   updateChrome();
@@ -1481,7 +1462,8 @@ function render() {
   if (state.view === 'read') stage.innerHTML = renderReadView();
   else if (state.view === 'cast') stage.innerHTML = renderCastView();
   else if (state.view === 'outline') stage.innerHTML = renderOutlineView();
-  else stage.innerHTML = renderRulesView();
+  else if (state.view === 'rules') stage.innerHTML = renderRulesView();
+  else stage.innerHTML = renderHealthView();
   bindEvents();
 }
 
@@ -1490,9 +1472,17 @@ function bindEvents() {
   stage.querySelectorAll('[data-ch]').forEach(el => {
     el.addEventListener('click', () => {
       state.chapterId = el.dataset.ch;
+      state.selectedQuote = '';
       render();
       const sc = document.getElementById('proseScroll');
       if (sc) sc.scrollTop = 0;
+    });
+  });
+  stage.querySelectorAll('[data-jump-ch]').forEach(el => {
+    el.addEventListener('click', () => {
+      state.chapterId = el.dataset.jumpCh;
+      state.view = 'read';
+      render();
     });
   });
   const filter = document.getElementById('chFilterInput');
@@ -1505,22 +1495,80 @@ function bindEvents() {
     });
   }
   stage.querySelectorAll('[data-font]').forEach(el => {
-    el.addEventListener('click', () => {
-      state.fontSize = Number(el.dataset.font);
-      render();
-    });
+    el.addEventListener('click', () => { state.fontSize = Number(el.dataset.font); render(); });
   });
   const indentBtn = document.getElementById('indentBtn');
   if (indentBtn) indentBtn.addEventListener('click', () => { state.indented = !state.indented; render(); });
   const inspBtn = document.getElementById('inspToggleBtn');
   if (inspBtn) inspBtn.addEventListener('click', () => { state.inspectorOpen = !state.inspectorOpen; render(); });
 
-  stage.querySelectorAll('[data-entity]').forEach(el => {
-    el.addEventListener('click', () => {
-      state.selectedEntityId = el.dataset.entity;
-      render();
+  // Text selection capture for editorial annotations
+  const proseBody = document.getElementById('proseBody');
+  if (proseBody) {
+    proseBody.addEventListener('mouseup', () => {
+      const sel = window.getSelection()?.toString().trim() || '';
+      if (sel.length >= 2 && sel.length <= 300 && sel !== state.selectedQuote) {
+        state.selectedQuote = sel;
+        if (!state.inspectorOpen) state.inspectorOpen = true;
+        render();
+        const input = document.getElementById('noteInput');
+        if (input) input.focus();
+      }
+    });
+  }
+  const clearQuoteBtn = document.getElementById('clearQuoteBtn');
+  if (clearQuoteBtn) clearQuoteBtn.addEventListener('click', () => { state.selectedQuote = ''; render(); });
+
+  const addNoteBtn = document.getElementById('addNoteBtn');
+  if (addNoteBtn) {
+    addNoteBtn.addEventListener('click', async () => {
+      const input = document.getElementById('noteInput');
+      const note = input?.value.trim() || '';
+      if (!note) return;
+      addNoteBtn.disabled = true;
+      try {
+        await fetch('/api/notes', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ chapterId: state.chapterId, quote: state.selectedQuote, note }),
+        });
+        state.selectedQuote = '';
+        await loadSnapshot();
+      } finally {
+        addNoteBtn.disabled = false;
+      }
+    });
+  }
+
+  stage.querySelectorAll('[data-toggle-note]').forEach(el => {
+    el.addEventListener('click', async () => {
+      await fetch('/api/notes/' + encodeURIComponent(el.dataset.toggleNote), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: el.dataset.nextStatus }),
+      });
+      await loadSnapshot();
     });
   });
+
+  stage.querySelectorAll('[data-del-note]').forEach(el => {
+    el.addEventListener('click', async () => {
+      await fetch('/api/notes/' + encodeURIComponent(el.dataset.delNote), { method: 'DELETE' });
+      await loadSnapshot();
+    });
+  });
+
+  stage.querySelectorAll('[data-entity]').forEach(el => {
+    el.addEventListener('click', () => { state.selectedEntityId = el.dataset.entity; render(); });
+  });
+  stage.querySelectorAll('[data-graph-mode]').forEach(el => {
+    el.addEventListener('click', () => { state.graphMode = el.dataset.graphMode; render(); });
+  });
+  const slider = document.getElementById('timelineSlider');
+  if (slider) {
+    slider.addEventListener('input', (e) => { state.timelineIdx = Number(e.target.value); render(); });
+  }
+
   stage.querySelectorAll('[data-cast-tab]').forEach(el => {
     el.addEventListener('click', () => { state.castTab = el.dataset.castTab; render(); });
   });
@@ -1533,10 +1581,7 @@ function bindEvents() {
 }
 
 document.querySelectorAll('.nav-item').forEach(btn => {
-  btn.addEventListener('click', () => {
-    state.view = btn.dataset.view;
-    render();
-  });
+  btn.addEventListener('click', () => { state.view = btn.dataset.view; render(); });
 });
 
 document.getElementById('themeBtn').addEventListener('click', () => {
