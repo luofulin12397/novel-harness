@@ -35,6 +35,7 @@ import {
   withWorkspaceLock,
   WORKSPACE_PATHS,
 } from '../storage/index.js';
+import { checkPinnedBudget } from './pinned-budget.js';
 import {
   loadCommittedSceneDeltas,
   materializeContinuityState,
@@ -414,8 +415,6 @@ export async function stageCommit(options: StageCommitOptions): Promise<StageCom
   const chapterId = assertSafeId(options.chapterId, 'chapterId');
   const actor = options.actor ?? 'cli';
 
-  const bookConfig = await assertValidWorkspace(bookRoot);
-
   if (!options.criticReportPath || options.criticReportPath.trim().length === 0) {
     throw new NovelError(
       'CRITIC_REPORT_REQUIRED',
@@ -429,6 +428,8 @@ export async function stageCommit(options: StageCommitOptions): Promise<StageCom
   const criticReport = await readJsonFile(absReportPath, CriticReportSchema);
 
   return withWorkspaceLock(bookRoot, async () => {
+    const bookConfig = await assertValidWorkspace(bookRoot);
+    await checkPinnedBudget(bookRoot, bookConfig.contextBudget);
     const stagingRelPath = getStagingDeltaRelPath(chapterId);
     const stagingAbsPath = resolveWithinBookRoot(bookRoot, stagingRelPath);
     if (!(await pathExists(stagingAbsPath))) {

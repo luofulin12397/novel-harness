@@ -1,5 +1,5 @@
 import type { Command } from 'commander';
-import { lintChapter } from '../../domain/index.js';
+import { lintBook, lintChapter } from '../../domain/index.js';
 import { EXIT_VALIDATION_ERROR } from '../../errors.js';
 import {
   CliHandledError,
@@ -9,27 +9,28 @@ import {
 } from '../output.js';
 
 interface LintCliOptions {
-  chapter: string;
+  chapter?: string;
 }
 
 export function registerLintCommand(program: Command, io: CliIo): void {
   program
     .command('lint')
-    .description('Run deterministic L1 Lint Gate on a Chapter (word count, style rules, Staging Delta, evidenceQuote, Event conditions, Foreshadowing, SHA-256 freshness)')
-    .requiredOption('--chapter <id>', 'Target Chapter ID (e.g. ch-003)')
+    .description('Check Book structure and pinned budgets, or lint a staged Chapter with --chapter')
+    .option('--chapter <id>', 'Target Chapter ID (e.g. ch-003)')
     .action(async (options: LintCliOptions, cmd: Command) => {
       const globals = cmd.optsWithGlobals<GlobalCliOptions>();
       const bookRoot = globals.book ?? process.cwd();
       const jsonMode = Boolean(globals.json);
 
-      const result = await lintChapter(bookRoot, {
-        chapterId: options.chapter,
-      });
+      const result = options.chapter === undefined
+        ? await lintBook(bookRoot)
+        : await lintChapter(bookRoot, { chapterId: options.chapter });
+      const subject = 'chapterId' in result ? `Chapter ${result.chapterId}` : 'Book';
 
       if (result.ok) {
         writeSuccess(io, jsonMode, result, (res) => {
           const lines = [
-            `L1 Lint passed for Chapter ${res.chapterId} (words: ${res.wordCount}, target: ${res.targetWords[0]}..${res.targetWords[1]}).`,
+            'chapterId' in res ? `L1 Lint passed for Chapter ${res.chapterId} (words: ${res.wordCount}, target: ${res.targetWords[0]}..${res.targetWords[1]}).` : 'Book lint passed.',
           ];
           if (res.warnings.length > 0) {
             lines.push(`Warnings (${res.warnings.length}):`);
@@ -47,7 +48,7 @@ export function registerLintCommand(program: Command, io: CliIo): void {
         io.stdout(`${JSON.stringify(result, null, 2)}\n`);
       } else {
         const lines = [
-          `L1 Lint failed for Chapter ${result.chapterId} with ${result.errors.length} error(s) and ${result.warnings.length} warning(s):`,
+          `Lint failed for ${subject} with ${result.errors.length} error(s) and ${result.warnings.length} warning(s):`,
           ...result.errors.map((err) => {
             const loc = err.path ? `${err.path}: ` : '';
             return `  - [ERROR:${err.code}] ${loc}${err.message}`;

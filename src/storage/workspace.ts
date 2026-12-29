@@ -12,6 +12,7 @@ import { resolveWithinBookRoot } from './path-guard.js';
 
 export const WORKSPACE_PATHS = {
   bookConfig: 'book.yaml',
+  styleGuide: 'style_guide.md',
   defaultProfile: 'profile/default.yaml',
   bookOutline: 'outline/book.md',
   partsDir: 'outline/parts',

@@ -87,7 +87,7 @@ async function writePassingCriticReport(bookRoot: string, chapterId: string): Pr
   return reportPath;
 }
 
-async function setupRichWorkspace(bookRoot: string): Promise<void> {
+async function setupRichWorkspace(bookRoot: string, approve = true): Promise<void> {
   await initBookWorkspace({ bookRoot, title: 'Harbor of Ash' });
   const profilePath = path.join(bookRoot, WORKSPACE_PATHS.defaultProfile);
   const profileRaw = await fs.readFile(profilePath, 'utf8');
@@ -381,7 +381,7 @@ async function setupRichWorkspace(bookRoot: string): Promise<void> {
     'Opens the harbor vault.',
   );
 
-  await approveGate({ bookRoot, targetId: 'book' });
+  if (approve) await approveGate({ bookRoot, targetId: 'book' });
 }
 
 afterEach(async () => {
@@ -1141,5 +1141,81 @@ describe('Context Pack Assembly & Prose Expansion (Ticket 06)', () => {
     expect(pinnedCard).toBeDefined();
     expect(pinnedCard?.pinned).toBe(true);
     expect(pinnedCard?.content).toContain('PINNED_RULE');
+  });
+});
+
+describe('book lint and pinned content', () => {
+  async function cli(root: string, ...args: string[]) {
+    const io = createMemoryIo();
+    const code = await runCli(['node', 'novel', '--book', root, '--json', ...args], io.io);
+    return { code, result: JSON.parse(io.stdout()) };
+  }
+
+  const build = ['context', 'build', '--chapter', 'ch-001'];
+
+  it('supports legacy books and round-trips chapter ranges and only the selected event', async () => {
+    const root = await makeTempDir();
+    await setupRichWorkspace(root);
+    await fs.rm(path.join(root, 'style_guide.md'), { force: true });
+    expect((await cli(root, 'lint')).code).toBe(0);
+    expect((await cli(root, 'lint', '--chapter', 'ch-001')).code).not.toBe(0);
+    const config = path.join(root, 'book.yaml');
+    await fs.appendFile(config, 'targetChapters: 2\n');
+    const part = path.join(root, WORKSPACE_PATHS.partsDir, 'part-01.md');
+    const event = path.join(root, WORKSPACE_PATHS.eventsDir, 'ev-001.md');
+    const original = await fs.readFile(part, 'utf8');
+    await fs.writeFile(part, original.replace('---', '---\nminChapters: 3\nmaxChapters: 5'));
+    await fs.writeFile(event, (await fs.readFile(event, 'utf8')).replace('---',
+      '---\nturn: reveal\nconsequence: flight\npacingBeat: fast\nsuggestedChapters: 2'));
+    const lint = await cli(root, 'lint');
+    expect(lint.code).toBe(0);
+    expect(lint.result.warnings[0].message).toContain('targetChapters');
+    expect((await cli(root, ...build)).result.pack.outline.events).toEqual([
+      expect.objectContaining({ id: 'ev-001', turn: 'reveal', consequence: 'flight',
+        pacingBeat: 'fast', suggestedChapters: 2, preconditions: [], postconditions: [],
+        scene: expect.any(Object), sequel: expect.any(Object) }),
+    ]);
+    await fs.writeFile(part, original.replace('---', '---\nminChapters: 6\nmaxChapters: 5'));
+    expect((await cli(root, 'lint')).code).toBe(3);
+    await fs.writeFile(part, original);
+    await fs.writeFile(config, (await fs.readFile(config, 'utf8')).replace('targetChapters: 2', 'targetChapters: 0'));
+    expect((await cli(root, 'lint')).code).toBe(3);
+  });
+
+  it('counts LF-normalized code points across cards and protects both pinned blocks', async () => {
+    const root = await makeTempDir();
+    await setupRichWorkspace(root, false);
+    const guide = path.join(root, 'style_guide.md');
+    const style = '# 🐋！\r\n' + ' '.repeat(1195);
+    await fs.writeFile(guide, style);
+    const first = path.join(root, WORKSPACE_PATHS.axiomsDir, 'no-teleport.md');
+    await fs.writeFile(first, (await fs.readFile(first, 'utf8')).replace('Spatial teleportation is impossible and always fatal.', '# 🐋！\r\n'));
+    const second = await writeMd(root, 'canon/axioms/b.md', { id: 'axiom:b', type: 'axiom', name: 'B' }, '鲸'.repeat(1493));
+    await approveGate({ bookRoot: root, targetId: 'book' });
+    expect((await cli(root, 'lint')).code).toBe(0);
+    expect((await cli(root, ...build)).result.pack.styleGuide).toBe(style.replace('\r\n', '\n'));
+    const tooSmall = await cli(root, ...build, '--budget', '100');
+    expect(tooSmall.result.error.code).toBe('CONTEXT_BUDGET_EXCEEDED');
+    const minimum = tooSmall.result.error.details.minimumRequiredTokens;
+    const tight = await cli(root, ...build, '--budget', String(minimum));
+    expect(tight.result.pack.styleGuide).toBe(style.replace('\r\n', '\n'));
+    expect(tight.result.pack.pinnedAxioms).toHaveLength(2);
+    expect((await cli(root, ...build, '--budget', String(minimum - 1))).code).toBe(EXIT_GATE_BLOCK);
+    await fs.appendFile(guide, '🐋');
+    const expected = [{ paths: ['style_guide.md'], measured: 1201, limit: 1200, overage: 1 }];
+    const lint = await cli(root, 'lint');
+    expect(lint.code).toBe(3);
+    expect(lint.result.errors[0].details).toEqual(expected);
+    const context = await cli(root, ...build);
+    expect(context.code).toBe(EXIT_GATE_BLOCK);
+    expect(context.result.error.details).toEqual(expected);
+    await fs.writeFile(guide, style);
+    await fs.appendFile(second, ' ');
+    const over = await cli(root, 'lint');
+    expect(over.code).toBe(3);
+    expect(over.result.errors[0].details).toEqual([{
+      paths: ['canon/axioms/b.md', 'canon/axioms/no-teleport.md'],
+      measured: 1501, limit: 1500, overage: 1,
+    }]);
   });
 });

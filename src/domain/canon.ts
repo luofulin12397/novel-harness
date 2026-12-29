@@ -183,11 +183,12 @@ async function parseCanonFile(
         { entityId: fm.id, file: relPath },
       );
     }
-    eras = [{ id: 'default', content: trimmedBody }];
+    eras = [{ id: 'default', content: category === 'axiom' ? parsed.body : trimmedBody }];
   }
 
   if (fm.type === 'axiom') {
     for (const era of eras) {
+      era.content = era.content.replace(/\r\n?/g, '\n');
       if (era.validFromStoryTime !== undefined || era.validUntilStoryTime !== undefined) {
         throw new NovelError(
           'TIMED_AXIOM_FORBIDDEN',

@@ -23,7 +23,13 @@ export const PartOutlineSchema = z.object({
   arcGoal: z.string().min(1),
   climax: z.string().min(1),
   events: z.array(z.string().min(1)).optional(),
-});
+  minChapters: z.number().int().positive().optional(),
+  maxChapters: z.number().int().positive().optional(),
+}).refine(
+  ({ minChapters, maxChapters }) =>
+    minChapters === undefined || maxChapters === undefined || minChapters <= maxChapters,
+  { path: ['maxChapters'], message: 'maxChapters must be at least minChapters' },
+);
 export type PartOutline = z.infer<typeof PartOutlineSchema>;
 
 export const EventSceneSchema = z.object({
@@ -45,6 +51,10 @@ const EventOutlineBaseSchema = z.object({
   type: z.literal('event'),
   partId: z.string().min(1),
   title: z.string().min(1),
+  turn: z.string().min(1).optional(),
+  consequence: z.string().min(1).optional(),
+  pacingBeat: z.string().min(1).optional(),
+  suggestedChapters: z.number().int().positive().optional(),
   preconditions: z.array(z.string().min(1)),
   postconditions: z.array(z.string().min(1)),
   storyTime: StoryTimeSchema.optional(),

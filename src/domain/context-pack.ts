@@ -13,8 +13,7 @@ import {
   type CharacterState,
   type EpistemicBelief,
   type EpistemicFact,
-  type EventScene,
-  type EventSequel,
+  type EventOutline,
   type ForeshadowAnchor,
   type ForeshadowStatus,
   type SceneOutline,
@@ -51,6 +50,7 @@ import {
   replayForeshadowing,
 } from './foreshadow.js';
 import { filterBlockingDirtyEntries } from './impact.js';
+import { checkPinnedBudget } from './pinned-budget.js';
 import { loadAndValidateOutline } from './outline.js';
 import { getWorkspaceStatus } from './status.js';
 
@@ -105,15 +105,10 @@ export interface ContextPackAxiom {
   content: string;
 }
 
-export interface ContextPackEventSlice {
-  id: string;
-  title: string;
-  partId: string;
-  preconditions: string[];
-  postconditions: string[];
-  scene?: EventScene;
-  sequel?: EventSequel;
-}
+export type ContextPackEventSlice = Pick<EventOutline,
+  'id' | 'title' | 'partId' | 'preconditions' | 'postconditions' | 'scene' | 'sequel' |
+  'turn' | 'consequence' | 'pacingBeat' | 'suggestedChapters'
+>;
 
 export interface ContextPackChapterPlan {
   id: string;
@@ -158,6 +153,7 @@ export interface ContextPackChapterSummary {
 
 export interface ContextPack {
   genreProfile: ContextPackGenreProfile;
+  styleGuide?: string;
   pinnedAxioms: ContextPackAxiom[];
   outline: {
     bookSummary: string;
@@ -431,7 +427,7 @@ function trimPackToBudget(
     throw new NovelError(
       'CONTEXT_BUDGET_EXCEEDED',
       EXIT_GATE_BLOCK,
-      `Context Pack for Chapter "${pack.outline.chapterPlan.id}" requires at least ${current} tokens (Pinned Axioms + mandatory core), exceeding budget ${budget}. Increase --budget rather than truncating Pinned Axioms.`,
+      `Context Pack for Chapter "${pack.outline.chapterPlan.id}" requires at least ${current} tokens (Pinned Axioms + Style Guide + mandatory core), exceeding budget ${budget}. Increase --budget rather than truncating Pinned Axioms.`,
       {
         chapterId: pack.outline.chapterPlan.id,
         minimumRequiredTokens: current,
@@ -496,6 +492,10 @@ export async function buildContextPack(
     if (!eventDoc) continue;
     chapterPartIds.add(eventDoc.data.partId);
     eventSlices.push({
+      turn: eventDoc.data.turn,
+      consequence: eventDoc.data.consequence,
+      pacingBeat: eventDoc.data.pacingBeat,
+      suggestedChapters: eventDoc.data.suggestedChapters,
       id: eventDoc.data.id,
       title: eventDoc.data.title,
       partId: eventDoc.data.partId,
@@ -505,6 +505,9 @@ export async function buildContextPack(
       ...(eventDoc.data.sequel !== undefined ? { sequel: eventDoc.data.sequel } : {}),
     });
   }
+
+  const canon = await loadCanon(bookRoot);
+  const styleGuide = await checkPinnedBudget(bookRoot, bookConfig.contextBudget, canon);
 
   // 1. Dirty / SHA-256 freshness gate check (blocks with exit code 4).
   const status = await getWorkspaceStatus(bookRoot);
@@ -552,7 +555,6 @@ export async function buildContextPack(
     for (const loc of eventDoc.data.locations) seedIdSet.add(loc);
   }
 
-  const canon = await loadCanon(bookRoot);
   const { pinnedAxioms, canonCards } = resolveCanonCardsForChapter(
     canon,
     uniqueStoryTimes,
@@ -668,6 +670,7 @@ export async function buildContextPack(
       aiCliches: [...genreProfile.style.aiCliches],
     },
     pinnedAxioms,
+    ...(styleGuide ? { styleGuide } : {}),
     outline: {
       bookSummary,
       ...(primaryPartId !== undefined ? { partId: primaryPartId } : {}),

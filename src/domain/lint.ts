@@ -19,6 +19,7 @@ import {
   sha256File,
   WORKSPACE_PATHS,
 } from '../storage/index.js';
+import { checkPinnedBudget } from './pinned-budget.js';
 import { buildEntityTermRegex } from './canon.js';
 import {
   loadCommittedSceneDeltas,
@@ -503,4 +504,35 @@ export async function lintChapter(
     errors,
     warnings,
   };
+}
+
+export async function lintBook(bookRoot: string) {
+  const errors: LintIssue[] = [];
+  const warnings: LintIssue[] = [];
+  try {
+    const config = await assertValidWorkspace(bookRoot);
+    const { result, loaded } = await loadAndValidateOutline(bookRoot);
+    for (const issue of result.errors) {
+      errors.push({ ...issue, path: issue.file });
+    }
+
+    const target = config.targetChapters;
+    const parts = [...loaded.parts.values()].map(doc => doc.data);
+    if (target !== undefined && parts.length > 0) {
+      const min = parts.reduce((n, part) => n + (part.minChapters ?? 0), 0);
+      const max = parts.reduce((n, part) => n + (part.maxChapters ?? Infinity), 0);
+      if (target < min || target > max) {
+        warnings.push({
+          code: 'IMPLAUSIBLE_PART_BUDGET',
+          path: WORKSPACE_PATHS.bookConfig,
+          message: `targetChapters=${target} falls outside the combined Part range ${min}..${max}.`,
+        });
+      }
+    }
+    await checkPinnedBudget(bookRoot, config.contextBudget);
+  } catch (err) {
+    if (!isNovelError(err)) throw err;
+    errors.push({ code: err.code, message: err.message, details: err.details });
+  }
+  return { ok: errors.length === 0, scope: 'book', errors, warnings };
 }

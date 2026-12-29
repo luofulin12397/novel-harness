@@ -64,6 +64,22 @@ _Avoid_: Prompt dump, RAG bundle, memory window
 A reusable configuration pack that adapts the core structure to a specific genre and length—defining pacing rules, hook cadence, style taboos, and genre-specific Canon schemas.
 _Avoid_: Template, preset, style guide
 
+**Style Guide**:
+A Book-specific voice, tone, rhythm, dialogue texture, and anti-filler craft specification that governs how prose reads, distinct from a reusable cross-book Genre Profile.
+_Avoid_: Tone note, system prompt, genre template
+
+**Prewriting Stage**:
+One of the five sequential gated levels (`L0` Canon Axioms & Stress-Test, `L1` Macro Story Frame, `L2` Cast & Arcs, `L3` Book-Wide Part Map with soft budgets, `L4` Active Part Event Plan) through which a Book's foundation is incrementally approved before drafting begins.
+_Avoid_: Step, wizard page, phase
+
+**Edit Permission**:
+An immutable, author-derived text boundary recorded before a revision begins so downstream edits can only narrow scope and can never silently rewrite protected surrounding prose.
+_Avoid_: Edit range, diff hint, rewrite scope
+
+**Execution Adapter**:
+An optional thin runner layer that invokes an external subscription CLI or low-cost model backend for unattended batch runs, kept strictly outside the zero-LLM deterministic kernel.
+_Avoid_: Built-in LLM client, API wrapper, agent loop
+
 **Gate**:
 A workflow checkpoint where progress pauses for review and approval before downstream work proceeds, including forced human escalation when automated Critics deadlock.
 _Avoid_: Milestone, approval step, checkpoint

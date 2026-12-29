@@ -13,6 +13,8 @@ export const GateConfigSchema = z.object({
 export type GateConfig = z.infer<typeof GateConfigSchema>;
 
 export const ContextBudgetConfigSchema = z.object({
+  maxPinnedAxiomsChars: z.number().int().nonnegative().default(1500),
+  maxStyleGuideChars: z.number().int().nonnegative().default(1200),
   defaultTokens: z.number().int().positive().default(12000),
 });
 export type ContextBudgetConfig = z.infer<typeof ContextBudgetConfigSchema>;
@@ -23,6 +25,7 @@ export const BookConfigSchema = z.object({
   title: z.string().min(1),
   profile: z.string().min(1).default('profile/default.yaml'),
   gates: GateConfigSchema.default({}),
+  targetChapters: z.number().int().positive().optional(),
   contextBudget: ContextBudgetConfigSchema.default({}),
   createdAt: z.string().min(1),
 });

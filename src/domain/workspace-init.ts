@@ -133,6 +133,12 @@ export async function initBookWorkspace(
     await atomicWriteFile(bookConfigPath, stringifyYaml(bookConfig));
     createdFiles.push(WORKSPACE_PATHS.bookConfig);
 
+    const guidePath = resolveWithinBookRoot(bookRoot, WORKSPACE_PATHS.styleGuide);
+    if (!(await pathExists(guidePath))) {
+      await atomicWriteFile(guidePath, '');
+      createdFiles.push(WORKSPACE_PATHS.styleGuide);
+    }
+
     const profilePath = resolveWithinBookRoot(bookRoot, WORKSPACE_PATHS.defaultProfile);
     await atomicWriteFile(profilePath, stringifyYaml(profile));
     createdFiles.push(WORKSPACE_PATHS.defaultProfile);

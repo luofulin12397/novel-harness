@@ -324,6 +324,36 @@ describe('Transactional Staging (novel stage submit | discard | commit)', () => 
     expect((JSON.parse(mem2.stdout()) as { existed: boolean }).existed).toBe(false);
   });
 
+  it('rechecks custom pinned limits at commit and preserves the staged delta for retry', async () => {
+    const bookRoot = await makeTempDir();
+    await initBookWorkspace({ bookRoot, title: 'Pinned limits' });
+    await setProfileWordBounds(bookRoot, 10, 5000);
+    const config = path.join(bookRoot, 'book.yaml');
+    const yaml = await fs.readFile(config, 'utf8');
+    expect(yaml).toContain('maxPinnedAxiomsChars: 1500');
+    expect(yaml).toContain('maxStyleGuideChars: 1200');
+    await fs.writeFile(config, yaml.replace('maxStyleGuideChars: 1200', 'maxStyleGuideChars: 1'));
+    await writeChapterProse(bookRoot, 'ch-001', SAMPLE_PROSE);
+    const deltaFilePath = path.join(bookRoot, 'delta.json');
+    await writeJson(deltaFilePath, sampleValidDelta());
+    await stageSubmit({ bookRoot, chapterId: 'ch-001', deltaFilePath });
+    const staged = path.join(bookRoot, WORKSPACE_PATHS.stagingDir, 'ch-001.delta.json');
+    const hash = await sha256File(staged);
+    const guide = path.join(bookRoot, 'style_guide.md');
+    const args = ['node', 'novel', '--book', bookRoot, '--json', 'stage', 'commit',
+      '--chapter', 'ch-001', '--critic-report', await writePassingCriticReport(bookRoot, 'ch-001')];
+    await fs.writeFile(guide, '🐋 ');
+    const blocked = createMemoryIo();
+    expect(await runCli(args, blocked.io)).toBe(EXIT_GATE_BLOCK);
+    expect(JSON.parse(blocked.stdout()).error.details).toEqual([
+      { paths: ['style_guide.md'], measured: 2, limit: 1, overage: 1 },
+    ]);
+    expect(await sha256File(staged)).toBe(hash);
+    await fs.writeFile(guide, '🐋');
+    expect(await runCli(args, createMemoryIo().io)).toBe(EXIT_OK);
+    expect(await pathExists(staged)).toBe(false);
+  });
+
   it('atomically commits Scene deltas, Read-Set, summaries, callbacks, foreshadowing, and materialized state when L1+L2 pass', async () => {
     const bookRoot = await makeTempDir();
     await initBookWorkspace({ bookRoot, title: 'Commit Test' });
