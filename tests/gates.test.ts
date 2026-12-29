@@ -1,3 +1,4 @@
+import { invoke } from './review-helper.js';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -256,7 +257,7 @@ describe('Gate workflow (novel gate approve | escalate)', () => {
     expect(await fs.readFile(auditPath, 'utf8')).toBe(auditBefore);
   });
 
-  it('rejects approving an unvalidated chapter (draft/staged) and allows approving critic_passed chapter with SHA-256 hashes', async () => {
+  it('rejects approving an unvalidated chapter (draft/staged) and rejects a forged critic_passed status despite fresh hashes', async () => {
     const bookDir = await makeTempDir();
     await initBookWorkspace({ bookRoot: bookDir, title: 'Chapter Gate Book' });
     await seedValidBookPartEventChapter(bookDir);
@@ -291,36 +292,9 @@ describe('Gate workflow (novel gate approve | escalate)', () => {
     };
     await atomicWriteJson(gatesPath, ledger);
 
-    // Now approve ch-001 -> succeeds
-    const approveIo = createMemoryIo();
-    expect(
-      await runCli(
-        [
-          'node',
-          'novel',
-          'gate',
-          'approve',
-          '--target',
-          'ch-001',
-          '--note',
-          'L3 sign-off',
-          '--book',
-          bookDir,
-          '--json',
-        ],
-        approveIo.io,
-      ),
-    ).toBe(EXIT_OK);
-
-    const res = JSON.parse(approveIo.stdout()) as {
-      target: string;
-      status: string;
-      sourceHashes: Record<string, string>;
-    };
-    expect(res.target).toBe('ch-001');
-    expect(res.status).toBe('approved');
-    expect(res.sourceHashes['outline/chapters/ch-001.md']).toBe(chOutlineHash);
-    expect(res.sourceHashes['chapters/ch-001.md']).toBe(chProseHash);
+    const before = await fs.readFile(gatesPath, 'utf8');
+    expect((await invoke(bookDir, 'gate', 'approve', '--target', 'ch-001')).code).toBe(EXIT_GATE_BLOCK);
+    expect(await fs.readFile(gatesPath, 'utf8')).toBe(before);
   });
 
   it('rejects approving a dirty target (explicitly dirty or drifted hash) with exit code 4 without mutating Gate state', async () => {
@@ -366,7 +340,7 @@ describe('Gate workflow (novel gate approve | escalate)', () => {
     expect(await fs.readFile(gatesPath, 'utf8')).toBe(gatesBefore);
   });
 
-  it('supports escalate -> approve human resolution workflow and rejects illegal escalations with exit code 4', async () => {
+  it('rejects direct approval after escalation without a finalized review with exit code 4', async () => {
     const bookDir = await makeTempDir();
     await initBookWorkspace({ bookRoot: bookDir, title: 'Escalation Book' });
     await seedValidBookPartEventChapter(bookDir);
@@ -415,52 +389,14 @@ describe('Gate workflow (novel gate approve | escalate)', () => {
     ).toBe(EXIT_GATE_BLOCK);
     expect(await fs.readFile(gatesPath, 'utf8')).toBe(gatesSnapshot);
 
-    // Human resolves escalation by approving ch-001
-    const resolveIo = createMemoryIo();
-    expect(
-      await runCli(
-        [
-          'node',
-          'novel',
-          'gate',
-          'approve',
-          '--target',
-          'ch-001',
-          '--note',
-          'Human accepted prose pacing',
-          '--book',
-          bookDir,
-          '--json',
-        ],
-        resolveIo.io,
-      ),
-    ).toBe(EXIT_OK);
-
-    const resolveRes = JSON.parse(resolveIo.stdout()) as {
-      previousStatus: string;
-      status: string;
-    };
-    expect(resolveRes.previousStatus).toBe('escalated');
-    expect(resolveRes.status).toBe('approved');
-
-    // Escalating an already approved intact target fails with exit code 4
-    const approvedSnapshot = await fs.readFile(gatesPath, 'utf8');
-    const badEscalateIo = createMemoryIo();
-    expect(
-      await runCli(
-        ['node', 'novel', 'gate', 'escalate', '--target', 'ch-001', '--book', bookDir, '--json'],
-        badEscalateIo.io,
-      ),
-    ).toBe(EXIT_GATE_BLOCK);
-    expect(await fs.readFile(gatesPath, 'utf8')).toBe(approvedSnapshot);
-
-    // Verify audit trail contains both escalate and approve entries
-    const auditEntries = await readJsonl(
-      path.join(bookDir, WORKSPACE_PATHS.audit),
-      AuditEntrySchema,
+    await fs.appendFile(path.join(bookDir, 'chapters/ch-001.md'), 'Changed');
+    expect((await invoke(bookDir, 'gate', 'approve', '--target', 'ch-001', '--note', 'accept')).code).toBe(
+      EXIT_GATE_BLOCK,
     );
+    expect(await fs.readFile(gatesPath, 'utf8')).toBe(gatesSnapshot);
+    const auditEntries = await readJsonl(path.join(bookDir, WORKSPACE_PATHS.audit), AuditEntrySchema);
     const chAudit = auditEntries.filter((e) => e.target === 'ch-001');
-    expect(chAudit.map((e) => e.action)).toEqual(['gate.escalate', 'gate.approve']);
+    expect(chAudit.map((e) => e.action)).toEqual(['gate.escalate']);
   });
 
   it('returns proper process exit codes (0, 3, 4) when invoked via built CLI binary', async () => {

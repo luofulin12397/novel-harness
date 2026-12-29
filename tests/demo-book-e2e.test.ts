@@ -1,3 +1,4 @@
+import { signOff } from './review-helper.js';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -72,28 +73,6 @@ async function copyDemoBookToTempDir(): Promise<{ workDir: string; bookDir: stri
 async function writeJson(filePath: string, data: unknown): Promise<string> {
   await fs.writeFile(filePath, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
   return filePath;
-}
-
-function makePassingCriticReport(chapterId: string) {
-  return {
-    chapterId,
-    passed: true,
-    deltaAuditPassed: true,
-    critics: [
-      {
-        critic: 'consistency-critic',
-        passed: true,
-        summary: `Verified Canon, Story Time, and Staging StateDelta for ${chapterId}.`,
-        issues: [],
-      },
-      {
-        critic: 'reader-critic',
-        passed: true,
-        summary: `Pacing, voice, and closing hook verified for ${chapterId}.`,
-        issues: [],
-      },
-    ],
-  };
 }
 
 afterEach(async () => {
@@ -445,25 +424,18 @@ describe('Demo Book End-to-End CLI Verification (examples/demo-book)', () => {
           expect(silverToken?.matchedTerms).toContain('Guild Token');
         }
 
-        // 3e. Atomic stage commit with L2 Critic report
-        const reportFile = await writeJson(
-          path.join(scratchDir, `${chapterId}.critic.json`),
-          makePassingCriticReport(chapterId),
-        );
-        const commitRes = await runNovelCli([
-          'stage',
-          'commit',
+        const review = await runNovelCli([
+          'review',
+          'finalize',
           '--chapter',
           chapterId,
-          '--critic-report',
-          reportFile,
+          '--complete',
+          'consistency,reader,delta',
           '--book',
           bookDir,
           '--json',
         ]);
-        expect(commitRes.exitCode).toBe(0);
-        expect(commitRes.json).toMatchObject({ committed: true, chapterId });
-
+        expect(review.exitCode).toBe(0);
         // 3f. Human L3 Gate approval
         const approveRes = await runNovelCli([
           'gate',
@@ -478,6 +450,19 @@ describe('Demo Book End-to-End CLI Verification (examples/demo-book)', () => {
         ]);
         expect(approveRes.exitCode).toBe(0);
         expect(approveRes.json).toMatchObject({ target: chapterId, status: 'approved' });
+        const commitRes = await runNovelCli([
+          'stage',
+          'commit',
+          '--chapter',
+          chapterId,
+          '--book',
+          bookDir,
+          '--json',
+        ]);
+        expect(commitRes.exitCode).toBe(0);
+        expect(commitRes.json).toMatchObject({ committed: true, chapterId });
+
+
       }
 
       // 4. Verify event-sourced Foreshadowing replay (--as-of) and triage (schedule + demote)
@@ -669,17 +654,12 @@ describe('Demo Book End-to-End CLI Verification (examples/demo-book)', () => {
       ]);
       expect(relintRes.exitCode).toBe(0);
 
-      const revisedReportFile = await writeJson(
-        path.join(scratchDir, 'ch-002.revised.critic.json'),
-        makePassingCriticReport('ch-002'),
-      );
+      await signOff(bookDir, 'ch-002');
       const recommitRes = await runNovelCli([
         'stage',
         'commit',
         '--chapter',
         'ch-002',
-        '--critic-report',
-        revisedReportFile,
         '--book',
         bookDir,
         '--json',

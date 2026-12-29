@@ -1,3 +1,4 @@
+import { signOff } from './review-helper.js';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -71,20 +72,6 @@ async function writeMd(
 async function writeJson(filePath: string, data: unknown): Promise<void> {
   await fs.mkdir(path.dirname(filePath), { recursive: true });
   await fs.writeFile(filePath, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
-}
-
-async function writePassingCriticReport(bookRoot: string, chapterId: string): Promise<string> {
-  const reportPath = path.join(bookRoot, `${chapterId}-critic-pass.json`);
-  await writeJson(reportPath, {
-    chapterId,
-    passed: true,
-    deltaAuditPassed: true,
-    critics: [
-      { critic: 'consistency', passed: true, issues: [] },
-      { critic: 'reader', passed: true, issues: [] },
-    ],
-  });
-  return reportPath;
 }
 
 async function setupRichWorkspace(bookRoot: string, approve = true): Promise<void> {
@@ -452,10 +439,10 @@ describe('Context Pack Assembly & Prose Expansion (Ticket 06)', () => {
     };
     await writeJson(delta1Path, delta1);
     await stageSubmit({ bookRoot, chapterId: 'ch-001', deltaFilePath: delta1Path });
+    await signOff(bookRoot, 'ch-001');
     await stageCommit({
       bookRoot,
       chapterId: 'ch-001',
-      criticReportPath: await writePassingCriticReport(bookRoot, 'ch-001'),
     });
 
     await writeMd(bookRoot, 'chapters/ch-002.md', { id: 'ch-002' }, '十年后林深左臂受伤，在废墟找到手套。');
@@ -484,10 +471,10 @@ describe('Context Pack Assembly & Prose Expansion (Ticket 06)', () => {
     };
     await writeJson(delta2Path, delta2);
     await stageSubmit({ bookRoot, chapterId: 'ch-002', deltaFilePath: delta2Path });
+    await signOff(bookRoot, 'ch-002');
     await stageCommit({
       bookRoot,
       chapterId: 'ch-002',
-      criticReportPath: await writePassingCriticReport(bookRoot, 'ch-002'),
     });
 
     // Append a future chapter foreshadowing event (ch-005) to verify asOf(ch-003) does not leak it
@@ -738,10 +725,10 @@ describe('Context Pack Assembly & Prose Expansion (Ticket 06)', () => {
       sourceHashes: {},
     });
     await stageSubmit({ bookRoot, chapterId: 'ch-002', deltaFilePath: delta2Path });
+    await signOff(bookRoot, 'ch-002');
     await stageCommit({
       bookRoot,
       chapterId: 'ch-002',
-      criticReportPath: await writePassingCriticReport(bookRoot, 'ch-002'),
     });
 
     // Human edits ch-002.md directly -> triggers dirty hash mismatch
@@ -837,10 +824,10 @@ describe('Context Pack Assembly & Prose Expansion (Ticket 06)', () => {
       sourceHashes: {},
     });
     await stageSubmit({ bookRoot, chapterId: 'ch-001', deltaFilePath: delta1Path });
+    await signOff(bookRoot, 'ch-001');
     await stageCommit({
       bookRoot,
       chapterId: 'ch-001',
-      criticReportPath: await writePassingCriticReport(bookRoot, 'ch-001'),
     });
 
     // Missing prose file -> exit code 1
@@ -1002,10 +989,10 @@ describe('Context Pack Assembly & Prose Expansion (Ticket 06)', () => {
       sourceHashes: {},
     });
     await stageSubmit({ bookRoot, chapterId: 'ch-001', deltaFilePath: d1Path });
+    await signOff(bookRoot, 'ch-001');
     await stageCommit({
       bookRoot,
       chapterId: 'ch-001',
-      criticReportPath: await writePassingCriticReport(bookRoot, 'ch-001'),
     });
 
     // Commit ch-002 (era2:d10:s01) adding an era2 injury to char:lin
@@ -1034,10 +1021,10 @@ describe('Context Pack Assembly & Prose Expansion (Ticket 06)', () => {
       sourceHashes: {},
     });
     await stageSubmit({ bookRoot, chapterId: 'ch-002', deltaFilePath: d2Path });
+    await signOff(bookRoot, 'ch-002');
     await stageCommit({
       bookRoot,
       chapterId: 'ch-002',
-      criticReportPath: await writePassingCriticReport(bookRoot, 'ch-002'),
     });
 
     // Create mixed-era ch-004 with Scene 1 in era1 (flashback) and Scene 2 in era2 (present-day)

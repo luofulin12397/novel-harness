@@ -1,10 +1,10 @@
+import type { Review } from './review.js';
 import { baselineDrift, migration, reportFile, baselineFile } from './migration.js';
 import path from 'node:path';
 import {
   type ChapterOutline,
   type CommittedSceneDelta,
   type CriticIssue,
-  type CriticReport,
   type EventOutline,
   type FactRef,
   type ForeshadowEvent,
@@ -101,6 +101,7 @@ export async function computeTrackedSourceHashes(
 export async function isGateRecordDrifted(
   bookRootInput: string,
   record: GateRecord,
+  snapshot?: { file: string; contentHash: string },
 ): Promise<boolean> {
   const bookRoot = path.resolve(bookRootInput);
   for (const [relFile, expectedHash] of Object.entries(record.sourceHashes)) {
@@ -108,7 +109,7 @@ export async function isGateRecordDrifted(
     if (!(await pathExists(absFile))) {
       return true;
     }
-    const actualHash = await sha256File(absFile);
+    const actualHash = snapshot?.file === relFile ? snapshot.contentHash : await sha256File(absFile);
     if (actualHash !== expectedHash) {
       return true;
     }
@@ -124,6 +125,7 @@ export async function isGateRecordDrifted(
 export async function inspectGateDrift(
   bookRootInput: string,
   gatesLedger: GatesLedger,
+  snapshot?: { file: string; contentHash: string },
 ): Promise<GateDriftInspectionResult> {
   const bookRoot = path.resolve(bookRootInput);
   const imported = await migration(bookRoot);
@@ -148,7 +150,7 @@ export async function inspectGateDrift(
         continue;
       }
 
-      const actualHash = await sha256File(absFile);
+      const actualHash = snapshot?.file === relFile ? snapshot.contentHash : await sha256File(absFile);
       if (actualHash !== expectedHash) {
         hashMismatchDetected = true;
         dirty.push({
@@ -718,29 +720,21 @@ export interface CriticFailureEvaluation {
 export function evaluateCriticFailure(params: {
   chapterId: string;
   existingGate?: GateRecord;
-  criticReport: CriticReport;
+  review: Review;
   maxCriticRetries: number;
   sourceHashes: Record<string, string>;
   now: string;
 }): CriticFailureEvaluation {
-  const { chapterId, existingGate, criticReport, maxCriticRetries, sourceHashes, now } = params;
-
-  const nextRetryCount = Math.max(
-    (existingGate?.retryCount ?? 0) + 1,
-    criticReport.retryCount ?? 0,
-  );
+  const { chapterId, existingGate, review, maxCriticRetries, sourceHashes, now } = params;
+  const nextRetryCount = (existingGate?.retryCount ?? 0) + 1;
   const escalated = nextRetryCount > maxCriticRetries;
-
-  const failedCritics = criticReport.critics
-    .filter((c) => !c.passed)
-    .map((c) => ({ critic: c.critic, issues: c.issues }));
-
-  const failedNames =
-    failedCritics.length > 0
-      ? failedCritics.map((c) => c.critic).join(', ')
-      : criticReport.deltaAuditPassed === false
-        ? 'delta_audit'
-        : 'critic';
+  const failedCritics = review.findings
+    .filter((f) => f.severity === 'blocking')
+    .map((f) => ({
+      critic: f.dimension,
+      issues: [{ severity: 'error' as const, code: f.id, message: f.message }],
+    }));
+  const failedNames = [...new Set(failedCritics.map((c) => c.critic))].join(', ');
 
   const note = escalated
     ? `Critic oscillation escalation: "${chapterId}" failed L2 Critics ${nextRetryCount} time(s) (exceeds maxCriticRetries=${maxCriticRetries}; failed: ${failedNames})`
@@ -749,16 +743,16 @@ export function evaluateCriticFailure(params: {
   const updatedGate: GateRecord = {
     targetId: chapterId,
     targetType: 'chapter',
-    status: escalated ? 'escalated' : (existingGate?.status ?? 'staged'),
+    status: escalated ? 'escalated' : 'staged',
+    submission: existingGate?.submission,
+    failedReviews: [...(existingGate?.failedReviews ?? []), review.id],
     retryCount: nextRetryCount,
     sourceHashes,
     ...(existingGate?.committedDeltaHash !== undefined
       ? { committedDeltaHash: existingGate.committedDeltaHash }
       : {}),
     note,
-    ...(existingGate?.staleConflict !== undefined
-      ? { staleConflict: existingGate.staleConflict }
-      : {}),
+    ...(existingGate?.staleConflict !== undefined ? { staleConflict: existingGate.staleConflict } : {}),
     updatedAt: now,
   };
 

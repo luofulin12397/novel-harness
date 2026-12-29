@@ -1,3 +1,4 @@
+import { signOff } from './review-helper.js';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -62,20 +63,6 @@ async function writeMd(
 async function writeJson(filePath: string, data: unknown): Promise<void> {
   await fs.mkdir(path.dirname(filePath), { recursive: true });
   await fs.writeFile(filePath, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
-}
-
-async function writePassingCriticReport(bookRoot: string, chapterId: string): Promise<string> {
-  const reportPath = path.join(bookRoot, `${chapterId}-critic-pass.json`);
-  await writeJson(reportPath, {
-    chapterId,
-    passed: true,
-    deltaAuditPassed: true,
-    critics: [
-      { critic: 'consistency', passed: true, issues: [] },
-      { critic: 'reader', passed: true, issues: [] },
-    ],
-  });
-  return reportPath;
 }
 
 async function setupLintWorkspace(
@@ -458,10 +445,10 @@ describe('L1 Lint Gate (novel lint --chapter <id>)', () => {
       sourceHashes: {},
     });
     await stageSubmit({ bookRoot, chapterId: 'ch-001', deltaFilePath: delta1Path });
+    await signOff(bookRoot, 'ch-001');
     await stageCommit({
       bookRoot,
       chapterId: 'ch-001',
-      criticReportPath: await writePassingCriticReport(bookRoot, 'ch-001'),
     });
 
     // Stage ch-002 (final chapter of ev-001) WITHOUT granting item:iron_key -> EVENT_POSTCONDITION_FAILED
@@ -557,10 +544,10 @@ describe('L1 Lint Gate (novel lint --chapter <id>)', () => {
       sourceHashes: {},
     });
     await stageSubmit({ bookRoot, chapterId: 'ch-001', deltaFilePath: delta1Path });
+    await signOff(bookRoot, 'ch-001');
     await stageCommit({
       bookRoot,
       chapterId: 'ch-001',
-      criticReportPath: await writePassingCriticReport(bookRoot, 'ch-001'),
     });
 
     // Stage ch-002 (final chapter of ev-001) WITHOUT paying off fs-bell -> FORESHADOW_DEADLINE_MISSED
@@ -623,10 +610,10 @@ describe('L1 Lint Gate (novel lint --chapter <id>)', () => {
     await stageSubmit({ bookRoot, chapterId: 'ch-002', deltaFilePath: delta2Path });
     const paidRes = await lintChapter(bookRoot, { chapterId: 'ch-002' });
     expect(paidRes.ok).toBe(true);
+    await signOff(bookRoot, 'ch-002');
     await stageCommit({
       bookRoot,
       chapterId: 'ch-002',
-      criticReportPath: await writePassingCriticReport(bookRoot, 'ch-002'),
     });
 
     // Commit ch-003 paying off fs-orphan
@@ -664,10 +651,10 @@ describe('L1 Lint Gate (novel lint --chapter <id>)', () => {
       sourceHashes: {},
     });
     await stageSubmit({ bookRoot, chapterId: 'ch-003', deltaFilePath: delta3Path });
+    await signOff(bookRoot, 'ch-003');
     await stageCommit({
       bookRoot,
       chapterId: 'ch-003',
-      criticReportPath: await writePassingCriticReport(bookRoot, 'ch-003'),
     });
 
     // Now rewrite ch-001 WITHOUT planting fs-orphan -> linting ch-001 previews retraction & flags FORESHADOW_ORPHANED!

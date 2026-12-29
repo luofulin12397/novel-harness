@@ -5,6 +5,7 @@ import { writeSuccess, type CliIo, type GlobalCliOptions } from '../output.js';
 interface StageSubmitCliOptions {
   chapter: string;
   file: string;
+  dependencyDigest?: string;
 }
 
 interface StageDiscardCliOptions {
@@ -13,7 +14,7 @@ interface StageDiscardCliOptions {
 
 interface StageCommitCliOptions {
   chapter: string;
-  criticReport: string;
+  criticReport?: string;
 }
 
 export function registerStageCommand(program: Command, io: CliIo): void {
@@ -25,6 +26,7 @@ export function registerStageCommand(program: Command, io: CliIo): void {
     .command('submit')
     .description('Validate and stage an evidence-backed State Delta for a Chapter')
     .requiredOption('--chapter <id>', 'Chapter ID (e.g. ch-001)')
+    .option('--dependency-digest <hash>', 'Context Pack dependency digest')
     .requiredOption('--file <delta.json>', 'Path to the State Delta JSON file')
     .action(async (options: StageSubmitCliOptions, cmd: Command) => {
       const globals = cmd.optsWithGlobals<GlobalCliOptions>();
@@ -35,6 +37,7 @@ export function registerStageCommand(program: Command, io: CliIo): void {
         bookRoot,
         chapterId: options.chapter,
         deltaFilePath: options.file,
+        dependencyDigest: options.dependencyDigest,
       });
 
       writeSuccess(io, jsonMode, result, (res) => {
@@ -74,7 +77,7 @@ export function registerStageCommand(program: Command, io: CliIo): void {
     .command('commit')
     .description('Atomically commit a verified Staging State Delta into Continuity State')
     .requiredOption('--chapter <id>', 'Chapter ID (e.g. ch-001)')
-    .requiredOption('--critic-report <file>', 'L2 Critic report JSON file to verify before commit')
+    .option('--critic-report <file>', 'Unsupported. Use review finalize instead')
     .action(async (options: StageCommitCliOptions, cmd: Command) => {
       const globals = cmd.optsWithGlobals<GlobalCliOptions>();
       const bookRoot = globals.book ?? process.cwd();

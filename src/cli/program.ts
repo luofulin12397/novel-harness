@@ -1,3 +1,4 @@
+import { registerReviewCommand } from './commands/review.js';
 import { registerInkos } from './commands/inkos.js';
 import { Command } from 'commander';
 import { EXIT_OK, type ExitCode } from '../errors.js';
@@ -39,6 +40,7 @@ export function createProgram(io: CliIo = defaultCliIo): Command {
   registerGateCommand(program, io);
   registerSearchCommand(program, io);
   registerStageCommand(program, io);
+  registerReviewCommand(program, io);
   registerForeshadowCommand(program, io);
   registerContextCommand(program, io);
   registerLintCommand(program, io);

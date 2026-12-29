@@ -1,3 +1,4 @@
+import { signOff, invoke } from './review-helper.js';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -22,7 +23,6 @@ import {
   stageDiscard,
   stageSubmit,
   type CliIo,
-  type CriticReport,
   type SceneDelta,
   type StateDelta,
 } from '../src/index.js';
@@ -68,20 +68,6 @@ async function writeMd(
 async function writeJson(filePath: string, data: unknown): Promise<void> {
   await fs.mkdir(path.dirname(filePath), { recursive: true });
   await fs.writeFile(filePath, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
-}
-
-async function writePassingCriticReport(bookRoot: string, chapterId: string): Promise<string> {
-  const reportPath = path.join(bookRoot, `${chapterId}-critic-pass.json`);
-  await writeJson(reportPath, {
-    chapterId,
-    passed: true,
-    deltaAuditPassed: true,
-    critics: [
-      { critic: 'consistency', passed: true, issues: [] },
-      { critic: 'reader', passed: true, issues: [] },
-    ],
-  } satisfies CriticReport);
-  return reportPath;
 }
 
 async function updateBookGateConfig(
@@ -348,19 +334,11 @@ describe('Impact Analysis, Hybrid-Edit Drift & Critic Escalation Gate (Ticket 07
     ).toBe(EXIT_OK);
 
     await stageSubmit({ bookRoot, chapterId: 'ch-001', deltaFilePath: delta1Path });
+    await signOff(bookRoot, 'ch-001');
     await stageCommit({
       bookRoot,
       chapterId: 'ch-001',
-      criticReportPath: await writePassingCriticReport(bookRoot, 'ch-001'),
     });
-
-    const approveIo = createMemoryIo();
-    expect(
-      await runCli(
-        ['node', 'novel', '--book', bookRoot, '--json', 'gate', 'approve', '--target', 'ch-001'],
-        approveIo.io,
-      ),
-    ).toBe(EXIT_OK);
 
     // Downstream context build succeeds before human edit.
     const buildOkIo = createMemoryIo();
@@ -399,10 +377,10 @@ describe('Impact Analysis, Hybrid-Edit Drift & Critic Escalation Gate (Ticket 07
 
     // Re-staging and re-committing ch-001 clears dirty and unblocks ch-002 context build.
     await stageSubmit({ bookRoot, chapterId: 'ch-001', deltaFilePath: delta1Path });
+    await signOff(bookRoot, 'ch-001');
     await stageCommit({
       bookRoot,
       chapterId: 'ch-001',
-      criticReportPath: await writePassingCriticReport(bookRoot, 'ch-001'),
     });
 
     const buildUnblockedIo = createMemoryIo();
@@ -435,6 +413,8 @@ describe('Impact Analysis, Hybrid-Edit Drift & Critic Escalation Gate (Ticket 07
     expect(approveBookRes.sourceHashes['canon/entities/char-lin.md']).toBeDefined();
     expect(approveBookRes.sourceHashes['canon/axioms/no-teleport.md']).toBeDefined();
 
+    const canonFile = path.join(bookRoot, 'canon/entities/char-lin.md');
+    const original = await fs.readFile(canonFile);
     // Direct human edit to tracked Canon Markdown file.
     await fs.appendFile(
       path.join(bookRoot, 'canon/entities/char-lin.md'),
@@ -444,17 +424,15 @@ describe('Impact Analysis, Hybrid-Edit Drift & Critic Escalation Gate (Ticket 07
 
     // novel status detects Canon hash drift and revokes book's approved status -> dirty.
     const statusIo = createMemoryIo();
-    expect(
-      await runCli(['node', 'novel', '--book', bookRoot, '--json', 'status'], statusIo.io),
-    ).toBe(EXIT_OK);
+    expect(await runCli(['node', 'novel', '--book', bookRoot, '--json', 'status'], statusIo.io)).toBe(
+      EXIT_OK,
+    );
     const statusRes = JSON.parse(statusIo.stdout()) as {
       dirty: Array<{ targetId: string; file?: string; reason: string }>;
       gates: Record<string, { status: string }>;
     };
     expect(
-      statusRes.dirty.some(
-        (d) => d.file === 'canon/entities/char-lin.md' && d.reason === 'hash_mismatch',
-      ),
+      statusRes.dirty.some((d) => d.file === 'canon/entities/char-lin.md' && d.reason === 'hash_mismatch'),
     ).toBe(true);
     expect(statusRes.gates['book']?.status).toBe('dirty');
 
@@ -466,11 +444,11 @@ describe('Impact Analysis, Hybrid-Edit Drift & Critic Escalation Gate (Ticket 07
         buildBlockedIo.io,
       ),
     ).toBe(EXIT_GATE_BLOCK);
-    expect(
-      (JSON.parse(buildBlockedIo.stdout()) as { error: { code: string } }).error.code,
-    ).toBe('DIRTY_UPSTREAM_BLOCK');
+    expect((JSON.parse(buildBlockedIo.stdout()) as { error: { code: string } }).error.code).toBe(
+      'DIRTY_UPSTREAM_BLOCK',
+    );
 
-    // Escalate + re-approve book refreshes Canon hashes and unblocks context build.
+    // Escalation cannot silently bless an edited source.
     expect(
       await runCli(
         ['node', 'novel', '--book', bookRoot, '--json', 'gate', 'escalate', '--target', 'book'],
@@ -482,7 +460,10 @@ describe('Impact Analysis, Hybrid-Edit Drift & Critic Escalation Gate (Ticket 07
         ['node', 'novel', '--book', bookRoot, '--json', 'gate', 'approve', '--target', 'book'],
         createMemoryIo().io,
       ),
-    ).toBe(EXIT_OK);
+    ).toBe(EXIT_GATE_BLOCK);
+    expect((await invoke(bookRoot, 'context', 'build', '--chapter', 'ch-002')).code).toBe(EXIT_GATE_BLOCK);
+    await fs.writeFile(canonFile, original);
+    expect((await invoke(bookRoot, 'gate', 'approve', '--target', 'book')).code).toBe(EXIT_OK);
 
     expect(
       await runCli(
@@ -691,17 +672,11 @@ describe('Impact Analysis, Hybrid-Edit Drift & Critic Escalation Gate (Ticket 07
 
     for (const [chId, deltaFile] of deltas) {
       await stageSubmit({ bookRoot, chapterId: chId, deltaFilePath: deltaFile });
+      await signOff(bookRoot, chId);
       await stageCommit({
         bookRoot,
         chapterId: chId,
-        criticReportPath: await writePassingCriticReport(bookRoot, chId),
       });
-      expect(
-        await runCli(
-          ['node', 'novel', '--book', bookRoot, '--json', 'gate', 'approve', '--target', chId],
-          createMemoryIo().io,
-        ),
-      ).toBe(EXIT_OK);
     }
 
     // Rewrite ch-001: keep location=loc:pier-nine UNCHANGED, remove item:bronze_bell and fs-001!
@@ -737,10 +712,10 @@ describe('Impact Analysis, Hybrid-Edit Drift & Critic Escalation Gate (Ticket 07
     } satisfies StateDelta);
 
     await stageSubmit({ bookRoot, chapterId: 'ch-001', deltaFilePath: ch1DeltaV2 });
+    await signOff(bookRoot, 'ch-001');
     const recommitResult = await stageCommit({
       bookRoot,
       chapterId: 'ch-001',
-      criticReportPath: await writePassingCriticReport(bookRoot, 'ch-001'),
     });
 
     // ONLY ch-002 (Read-Set), ch-003 (Event precondition), ch-004 (Foreshadowing) are stale!
@@ -815,49 +790,38 @@ describe('Impact Analysis, Hybrid-Edit Drift & Critic Escalation Gate (Ticket 07
       sourceHashes: {},
     } satisfies StateDelta);
 
-    const failConsistencyPath = path.join(bookRoot, 'critic-fail-consistency.json');
-    await writeJson(failConsistencyPath, {
-      chapterId: 'ch-001',
-      passed: false,
-      deltaAuditPassed: true,
-      critics: [
-        {
-          critic: 'consistency',
-          passed: false,
-          issues: [{ code: 'CONTINUITY', severity: 'error', message: 'Timeline conflict' }],
-        },
-        { critic: 'reader', passed: true, issues: [] },
-      ],
-    } satisfies CriticReport);
-
-    const failReaderPath = path.join(bookRoot, 'critic-fail-reader.json');
-    await writeJson(failReaderPath, {
-      chapterId: 'ch-001',
-      passed: false,
-      deltaAuditPassed: true,
-      critics: [
-        { critic: 'consistency', passed: true, issues: [] },
-        {
-          critic: 'reader',
-          passed: false,
-          issues: [{ code: 'PACING', severity: 'error', message: 'Opening drags' }],
-        },
-      ],
-    } satisfies CriticReport);
-
-    const passReportPath = path.join(bookRoot, 'critic-pass.json');
-    await writeJson(passReportPath, {
-      chapterId: 'ch-001',
-      passed: true,
-      deltaAuditPassed: true,
-      critics: [
-        { critic: 'consistency', passed: true, issues: [] },
-        { critic: 'reader', passed: true, issues: [] },
-      ],
-    } satisfies CriticReport);
-
+    const finding = (
+      await invoke(
+        bookRoot,
+        'review',
+        'record',
+        '--chapter',
+        'ch-001',
+        '--dimension',
+        'consistency',
+        '--message',
+        'Timeline conflict',
+        '--severity',
+        'blocking',
+        '--quote',
+        'Lin stepped onto Pier Nine in the mist.',
+      )
+    ).data;
+    const finalize = (round: string) =>
+      invoke(
+        bookRoot,
+        'review',
+        'finalize',
+        '--chapter',
+        'ch-001',
+        '--round',
+        round,
+        '--complete',
+        'consistency,reader,delta',
+      );
     // Attempt 1 fails (retryCount -> 1 <= 2, not yet escalated)
     await stageSubmit({ bookRoot, chapterId: 'ch-001', deltaFilePath: deltaPath });
+    expect((await finalize('1')).data.verdict).toBe('revise');
     const fail1Io = createMemoryIo();
     expect(
       await runCli(
@@ -871,8 +835,6 @@ describe('Impact Analysis, Hybrid-Edit Drift & Critic Escalation Gate (Ticket 07
           'commit',
           '--chapter',
           'ch-001',
-          '--critic-report',
-          failConsistencyPath,
         ],
         fail1Io.io,
       ),
@@ -889,6 +851,7 @@ describe('Impact Analysis, Hybrid-Edit Drift & Critic Escalation Gate (Ticket 07
     await stageSubmit({ bookRoot, chapterId: 'ch-001', deltaFilePath: deltaPath });
 
     // Attempt 2 fails (retryCount -> 2 <= 2, still not escalated)
+    expect((await finalize('2')).data.verdict).toBe('revise');
     const fail2Io = createMemoryIo();
     expect(
       await runCli(
@@ -902,8 +865,6 @@ describe('Impact Analysis, Hybrid-Edit Drift & Critic Escalation Gate (Ticket 07
           'commit',
           '--chapter',
           'ch-001',
-          '--critic-report',
-          failReaderPath,
         ],
         fail2Io.io,
       ),
@@ -919,6 +880,7 @@ describe('Impact Analysis, Hybrid-Edit Drift & Critic Escalation Gate (Ticket 07
     await stageDiscard({ bookRoot, chapterId: 'ch-001' });
     await stageSubmit({ bookRoot, chapterId: 'ch-001', deltaFilePath: deltaPath });
 
+    expect((await finalize('3')).data.verdict).toBe('revise');
     const fail3Io = createMemoryIo();
     expect(
       await runCli(
@@ -932,8 +894,6 @@ describe('Impact Analysis, Hybrid-Edit Drift & Critic Escalation Gate (Ticket 07
           'commit',
           '--chapter',
           'ch-001',
-          '--critic-report',
-          failConsistencyPath,
         ],
         fail3Io.io,
       ),
@@ -964,6 +924,23 @@ describe('Impact Analysis, Hybrid-Edit Drift & Critic Escalation Gate (Ticket 07
 
     // Even re-staging and passing a PASSING critic report in auto-pilot mode MUST block with exit code 4!
     await stageSubmit({ bookRoot, chapterId: 'ch-001', deltaFilePath: deltaPath });
+    expect(
+      (
+        await invoke(
+          bookRoot,
+          'review',
+          'revoke',
+          '--chapter',
+          'ch-001',
+          '--id',
+          finding.id,
+          '--reason',
+          'Author checked',
+        )
+      ).code,
+    ).toBe(0);
+    const pass = (await finalize('4')).data;
+    expect(pass.verdict).toBe('pass');
     const blockedPassIo = createMemoryIo();
     expect(
       await runCli(
@@ -977,8 +954,6 @@ describe('Impact Analysis, Hybrid-Edit Drift & Critic Escalation Gate (Ticket 07
           'commit',
           '--chapter',
           'ch-001',
-          '--critic-report',
-          passReportPath,
         ],
         blockedPassIo.io,
       ),
@@ -1001,7 +976,11 @@ describe('Impact Analysis, Hybrid-Edit Drift & Critic Escalation Gate (Ticket 07
           'approve',
           '--target',
           'ch-001',
-          '--note',
+          '--actor',
+          'author',
+          '--review-id',
+          pass.id,
+          '--reason',
           'Human resolved Critic oscillation',
         ],
         approveEscIo.io,
@@ -1022,8 +1001,6 @@ describe('Impact Analysis, Hybrid-Edit Drift & Critic Escalation Gate (Ticket 07
           'commit',
           '--chapter',
           'ch-001',
-          '--critic-report',
-          passReportPath,
         ],
         commitOkIo.io,
       ),

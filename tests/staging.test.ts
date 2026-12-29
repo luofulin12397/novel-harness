@@ -1,3 +1,4 @@
+import { signOff, invoke } from './review-helper.js';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -29,7 +30,6 @@ import {
   stageCommit,
   stageSubmit,
   type CliIo,
-  type CriticReport,
   type StateDelta,
 } from '../src/index.js';
 
@@ -89,25 +89,6 @@ async function setProfileWordBounds(
   const raw = await fs.readFile(profilePath, 'utf8');
   const updated = raw.replace(/targetWords:\s*\n\s*-\s*\d+\s*\n\s*-\s*\d+/, `targetWords:\n    - ${minWords}\n    - ${maxWords}`);
   await fs.writeFile(profilePath, updated, 'utf8');
-}
-
-async function writePassingCriticReport(
-  bookRoot: string,
-  chapterId: string,
-  fileName = `critic-pass-${chapterId}.json`,
-): Promise<string> {
-  const reportPath = path.join(bookRoot, fileName);
-  const passingReport: CriticReport = {
-    chapterId,
-    passed: true,
-    deltaAuditPassed: true,
-    critics: [
-      { critic: 'consistency', passed: true, issues: [] },
-      { critic: 'reader', passed: true, issues: [] },
-    ],
-  };
-  await writeJson(reportPath, passingReport);
-  return reportPath;
 }
 
 function sampleValidDelta(chapterId = 'ch-001'): StateDelta {
@@ -339,9 +320,9 @@ describe('Transactional Staging (novel stage submit | discard | commit)', () => 
     await stageSubmit({ bookRoot, chapterId: 'ch-001', deltaFilePath });
     const staged = path.join(bookRoot, WORKSPACE_PATHS.stagingDir, 'ch-001.delta.json');
     const hash = await sha256File(staged);
+    await signOff(bookRoot, 'ch-001');
     const guide = path.join(bookRoot, 'style_guide.md');
-    const args = ['node', 'novel', '--book', bookRoot, '--json', 'stage', 'commit',
-      '--chapter', 'ch-001', '--critic-report', await writePassingCriticReport(bookRoot, 'ch-001')];
+    const args = ['node', 'novel', '--book', bookRoot, '--json', 'stage', 'commit', '--chapter', 'ch-001'];
     await fs.writeFile(guide, '🐋 ');
     const blocked = createMemoryIo();
     expect(await runCli(args, blocked.io)).toBe(EXIT_GATE_BLOCK);
@@ -349,7 +330,7 @@ describe('Transactional Staging (novel stage submit | discard | commit)', () => 
       { paths: ['style_guide.md'], measured: 2, limit: 1, overage: 1 },
     ]);
     expect(await sha256File(staged)).toBe(hash);
-    await fs.writeFile(guide, '🐋');
+    await fs.writeFile(guide, '');
     expect(await runCli(args, createMemoryIo().io)).toBe(EXIT_OK);
     expect(await pathExists(staged)).toBe(false);
   });
@@ -364,21 +345,22 @@ describe('Transactional Staging (novel stage submit | discard | commit)', () => 
     await writeJson(deltaPath, sampleValidDelta('ch-001'));
     await stageSubmit({ bookRoot, chapterId: 'ch-001', deltaFilePath: deltaPath });
 
-    const criticReportPath = await writePassingCriticReport(bookRoot, 'ch-001');
+    await signOff(bookRoot, 'ch-001');
 
     const result = await stageCommit({
       bookRoot,
       chapterId: 'ch-001',
-      criticReportPath,
     });
 
     expect(result.committed).toBe(true);
     expect(result.committedScenes).toEqual(['sc-001']);
-    expect(result.status).toBe('critic_passed');
+    expect(result.status).toBe('approved');
     expect(result.staleImpacted).toEqual([]);
 
     // Staging file removed.
-    expect(await pathExists(path.join(bookRoot, WORKSPACE_PATHS.stagingDir, 'ch-001.delta.json'))).toBe(false);
+    expect(await pathExists(path.join(bookRoot, WORKSPACE_PATHS.stagingDir, 'ch-001.delta.json'))).toBe(
+      false,
+    );
 
     // Committed scene delta written with Read-Set.
     const committedScene = await readJsonFile(
@@ -398,10 +380,18 @@ describe('Transactional Staging (novel stage submit | discard | commit)', () => 
     expect(materialized.epistemic.readerKnows).toEqual(['prop:bloody_glove']);
 
     // Summaries, callbacks & foreshadowing updated.
-    const summaries = await readJsonFile(path.join(bookRoot, WORKSPACE_PATHS.summaries), SummariesLedgerSchema);
-    expect(summaries.chapters['ch-001']).toBe('Lin investigates Pier Nine and recovers a cracked bronze bell.');
+    const summaries = await readJsonFile(
+      path.join(bookRoot, WORKSPACE_PATHS.summaries),
+      SummariesLedgerSchema,
+    );
+    expect(summaries.chapters['ch-001']).toBe(
+      'Lin investigates Pier Nine and recovers a cracked bronze bell.',
+    );
 
-    const callbacks = await readJsonFile(path.join(bookRoot, WORKSPACE_PATHS.callbacks), CallbacksLedgerSchema);
+    const callbacks = await readJsonFile(
+      path.join(bookRoot, WORKSPACE_PATHS.callbacks),
+      CallbacksLedgerSchema,
+    );
     expect(callbacks.items).toHaveLength(1);
     expect(callbacks.items[0]?.id).toBe('cb-001');
 
@@ -411,9 +401,9 @@ describe('Transactional Staging (novel stage submit | discard | commit)', () => 
     );
     expect(fsEvents.some((ev) => ev.foreshadowId === 'fs-001' && ev.op === 'plant')).toBe(true);
 
-    // Gate updated and ready for human approval.
+    // Gate retains pre-publication approval.
     const gates = await readJsonFile(path.join(bookRoot, WORKSPACE_PATHS.gates), GatesLedgerSchema);
-    expect(gates.gates['ch-001']?.status).toBe('critic_passed');
+    expect(gates.gates['ch-001']?.status).toBe('approved');
     expect(gates.gates['ch-001']?.committedDeltaHash).toBe(result.committedDeltaHash);
   });
 
@@ -426,25 +416,24 @@ describe('Transactional Staging (novel stage submit | discard | commit)', () => 
     await writeJson(deltaPath, sampleValidDelta('ch-001'));
     await stageSubmit({ bookRoot, chapterId: 'ch-001', deltaFilePath: deltaPath });
 
-    const passReportPath = await writePassingCriticReport(bookRoot, 'ch-001');
 
-    // 1. Missing --critic-report on CLI -> exit code 2
-    const memNoReport = createMemoryIo();
-    const noReportCode = await runCli(
-      ['node', 'novel', '--book', bookRoot, '--json', 'stage', 'commit', '--chapter', 'ch-001'],
-      memNoReport.io,
-    );
-    expect(noReportCode).toBe(EXIT_CLI_ARG_ERROR);
-
-    // 2. Empty criticReportPath in domain stageCommit -> exit code 4 (CRITIC_REPORT_REQUIRED)
-    await expect(
-      stageCommit({ bookRoot, chapterId: 'ch-001', criticReportPath: '' }),
-    ).rejects.toMatchObject({
-      code: 'CRITIC_REPORT_REQUIRED',
+    await expect(stageCommit({ bookRoot, chapterId: 'ch-001', criticReportPath: '' })).rejects.toMatchObject({
+      code: 'EXTERNAL_REPORT_FORBIDDEN',
       exitCode: EXIT_GATE_BLOCK,
     });
-
-    // 3. Valid critic report but L1 lint fails (WORD_COUNT_TOO_LOW) -> exit code 4 (L1_LINT_FAILED)
+    expect(
+      (
+        await invoke(
+          bookRoot,
+          'review',
+          'finalize',
+          '--chapter',
+          'ch-001',
+          '--complete',
+          'consistency,reader,delta',
+        )
+      ).code,
+    ).toBe(0);
     const memLintFail = createMemoryIo();
     const lintFailCode = await runCli(
       [
@@ -457,8 +446,6 @@ describe('Transactional Staging (novel stage submit | discard | commit)', () => 
         'commit',
         '--chapter',
         'ch-001',
-        '--critic-report',
-        passReportPath,
       ],
       memLintFail.io,
     );
@@ -484,7 +471,6 @@ describe('Transactional Staging (novel stage submit | discard | commit)', () => 
     const deltaPath = path.join(bookRoot, 'delta.json');
     await writeJson(deltaPath, sampleValidDelta('ch-001'));
     await stageSubmit({ bookRoot, chapterId: 'ch-001', deltaFilePath: deltaPath });
-    const passReportPath = await writePassingCriticReport(bookRoot, 'ch-001');
 
     const summariesPath = path.join(bookRoot, WORKSPACE_PATHS.summaries);
     const callbacksPath = path.join(bookRoot, WORKSPACE_PATHS.callbacks);
@@ -493,6 +479,7 @@ describe('Transactional Staging (novel stage submit | discard | commit)', () => 
     const auditPath = path.join(bookRoot, WORKSPACE_PATHS.audit);
     const stagingPath = path.join(bookRoot, WORKSPACE_PATHS.stagingDir, 'ch-001.delta.json');
 
+    await signOff(bookRoot, 'ch-001');
     const beforeSummaries = await fs.readFile(summariesPath, 'utf8');
     const beforeCallbacks = await fs.readFile(callbacksPath, 'utf8');
     const beforeForeshadow = await fs.readFile(foreshadowPath, 'utf8');
@@ -508,9 +495,9 @@ describe('Transactional Staging (novel stage submit | discard | commit)', () => 
     unlinkSpy.mockImplementation(originalUnlink);
 
     try {
-      await expect(
-        stageCommit({ bookRoot, chapterId: 'ch-001', criticReportPath: passReportPath }),
-      ).rejects.toThrow('Simulated mid-commit I/O error');
+      await expect(stageCommit({ bookRoot, chapterId: 'ch-001' })).rejects.toThrow(
+        'Simulated mid-commit I/O error',
+      );
     } finally {
       unlinkSpy.mockRestore();
     }
@@ -533,7 +520,6 @@ describe('Transactional Staging (novel stage submit | discard | commit)', () => 
     const chapterPath = await writeChapterProse(bookRoot, 'ch-001', SAMPLE_PROSE);
     const deltaPath = path.join(bookRoot, 'delta.json');
     await writeJson(deltaPath, sampleValidDelta('ch-001'));
-    const passReportPath = await writePassingCriticReport(bookRoot, 'ch-001');
 
     // 1. No staging delta -> exit code 4
     const memMissing = createMemoryIo();
@@ -548,8 +534,6 @@ describe('Transactional Staging (novel stage submit | discard | commit)', () => 
         'commit',
         '--chapter',
         'ch-001',
-        '--critic-report',
-        passReportPath,
       ],
       memMissing.io,
     );
@@ -560,19 +544,37 @@ describe('Transactional Staging (novel stage submit | discard | commit)', () => 
 
     // 2. Stage, then fail critic report -> exit code 4
     await stageSubmit({ bookRoot, chapterId: 'ch-001', deltaFilePath: deltaPath });
-    const failReportPath = path.join(bookRoot, 'critic-fail.json');
-    await writeJson(failReportPath, {
-      chapterId: 'ch-001',
-      passed: false,
-      deltaAuditPassed: true,
-      critics: [
-        {
-          critic: 'consistency',
-          passed: false,
-          issues: [{ code: 'TIMELINE', severity: 'error', message: 'Contradiction' }],
-        },
-      ],
-    });
+    const body = await fs.readFile(chapterPath, 'utf8');
+    const quote = 'Lin stepped onto Pier Nine in the mist.';
+    expect(body).toContain(quote);
+    await invoke(
+      bookRoot,
+      'review',
+      'record',
+      '--chapter',
+      'ch-001',
+      '--dimension',
+      'consistency',
+      '--message',
+      'Timeline',
+      '--severity',
+      'blocking',
+      '--quote',
+      quote,
+    );
+    expect(
+      (
+        await invoke(
+          bookRoot,
+          'review',
+          'finalize',
+          '--chapter',
+          'ch-001',
+          '--complete',
+          'consistency,reader,delta',
+        )
+      ).data.verdict,
+    ).toBe('revise');
     const memFailCritic = createMemoryIo();
     const failCriticCode = await runCli(
       [
@@ -585,8 +587,6 @@ describe('Transactional Staging (novel stage submit | discard | commit)', () => 
         'commit',
         '--chapter',
         'ch-001',
-        '--critic-report',
-        failReportPath,
       ],
       memFailCritic.io,
     );
@@ -609,8 +609,6 @@ describe('Transactional Staging (novel stage submit | discard | commit)', () => 
         'commit',
         '--chapter',
         'ch-001',
-        '--critic-report',
-        passReportPath,
       ],
       memDrift.io,
     );
@@ -635,8 +633,6 @@ describe('Transactional Staging (novel stage submit | discard | commit)', () => 
         'commit',
         '--chapter',
         'ch-001',
-        '--critic-report',
-        passReportPath,
       ],
       memEsc.io,
     );
@@ -651,7 +647,6 @@ describe('Transactional Staging (novel stage submit | discard | commit)', () => 
     await initBookWorkspace({ bookRoot, title: 'CLI Binary Stage Test' });
     await setProfileWordBounds(bookRoot, 10, 5000);
     await writeChapterProse(bookRoot, 'ch-001', SAMPLE_PROSE);
-    const passReportPath = await writePassingCriticReport(bookRoot, 'ch-001');
 
     const cliBin = path.resolve(process.cwd(), 'dist/cli/index.js');
 
@@ -697,25 +692,16 @@ describe('Transactional Staging (novel stage submit | discard | commit)', () => 
     ]);
     expect((JSON.parse(submitRes.stdout) as { staged: boolean }).staged).toBe(true);
 
-    // Missing --critic-report -> exit 2
+    // Missing chapter option -> exit 2
     let err2: { code?: number } | undefined;
     try {
-      await execFileAsync(process.execPath, [
-        cliBin,
-        '--book',
-        bookRoot,
-        '--json',
-        'stage',
-        'commit',
-        '--chapter',
-        'ch-001',
-      ]);
+      await execFileAsync(process.execPath, [cliBin, '--book', bookRoot, '--json', 'stage', 'commit']);
     } catch (err) {
       err2 = err as { code?: number };
     }
     expect(err2?.code).toBe(EXIT_CLI_ARG_ERROR);
 
-    // Valid commit with --critic-report -> exit 0
+    await signOff(bookRoot, 'ch-001');
     const commitRes = await execFileAsync(process.execPath, [
       cliBin,
       '--book',
@@ -725,8 +711,6 @@ describe('Transactional Staging (novel stage submit | discard | commit)', () => 
       'commit',
       '--chapter',
       'ch-001',
-      '--critic-report',
-      passReportPath,
     ]);
     expect((JSON.parse(commitRes.stdout) as { committed: boolean }).committed).toBe(true);
 
@@ -742,8 +726,6 @@ describe('Transactional Staging (novel stage submit | discard | commit)', () => 
         'commit',
         '--chapter',
         'ch-001',
-        '--critic-report',
-        passReportPath,
       ]);
     } catch (err) {
       err4 = err as { code?: number };

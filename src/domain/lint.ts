@@ -103,6 +103,7 @@ export interface LintChapterResult {
 export async function lintChapter(
   bookRootInput: string,
   options: LintChapterOptions,
+  snapshot?: import('./candidate.js').Candidate,
 ): Promise<LintChapterResult> {
   const bookRoot = path.resolve(bookRootInput);
   const chapterId = assertSafeId(options.chapterId, 'chapterId');
@@ -129,9 +130,9 @@ export async function lintChapter(
       message: `Chapter prose file "${chapterRelPath}" does not exist`,
     });
   } else {
-    const rawProse = await fs.readFile(chapterAbsPath, 'utf8');
-    const parsedProse = parseMarkdownWithFrontmatter(rawProse, undefined, chapterRelPath);
-    proseBody = parsedProse.body;
+    proseBody =
+      snapshot?.body ??
+      parseMarkdownWithFrontmatter(await fs.readFile(chapterAbsPath, 'utf8'), undefined, chapterRelPath).body;
     wordCount = countProseWords(proseBody);
 
     if (wordCount < minWords) {
@@ -198,8 +199,7 @@ export async function lintChapter(
   } else {
     let rawJson: unknown;
     try {
-      const rawText = await fs.readFile(stagingAbsPath, 'utf8');
-      rawJson = JSON.parse(rawText);
+      rawJson = snapshot?.delta ?? JSON.parse(await fs.readFile(stagingAbsPath, 'utf8'));
     } catch (err) {
       errors.push({
         code: 'STAGING_DELTA_INVALID_JSON',
@@ -293,9 +293,7 @@ export async function lintChapter(
       });
       previewEvents = [...existingForeshadowEvents, ...plan.eventsToAppend];
       stagedPlanRetractedIds = new Set(
-        plan.eventsToAppend
-          .filter((ev) => ev.op === 'retract')
-          .map((ev) => ev.foreshadowId),
+        plan.eventsToAppend.filter((ev) => ev.op === 'retract').map((ev) => ev.foreshadowId),
       );
     } catch (err) {
       if (isNovelError(err) && err.code === 'ILLEGAL_FORESHADOW_TRANSITION') {
@@ -307,9 +305,7 @@ export async function lintChapter(
             (ev) => ev.foreshadowId === fid && ev.op === 'retract' && ev.retractedOp === 'plant',
           );
         const opIdx =
-          fid !== undefined
-            ? stagedDelta.foreshadowOps.findIndex((op) => op.foreshadowId === fid)
-            : -1;
+          fid !== undefined ? stagedDelta.foreshadowOps.findIndex((op) => op.foreshadowId === fid) : -1;
         const issuePath = opIdx >= 0 ? `foreshadowOps[${opIdx}]` : 'foreshadowOps';
 
         errors.push({
@@ -331,9 +327,7 @@ export async function lintChapter(
     includeRetracted: false,
   });
 
-  const stagedForeshadowIds = new Set<string>(
-    stagedDelta?.foreshadowOps.map((op) => op.foreshadowId) ?? [],
-  );
+  const stagedForeshadowIds = new Set<string>(stagedDelta?.foreshadowOps.map((op) => op.foreshadowId) ?? []);
 
   for (const thread of previewThreads) {
     // 5a. Orphaned thread detection
@@ -466,7 +460,7 @@ export async function lintChapter(
         continue;
       }
 
-      const actualHash = await sha256File(absFile);
+      const actualHash = snapshot?.file === relFile ? snapshot.contentHash : await sha256File(absFile);
       if (actualHash !== expectedHash) {
         errors.push({
           code: 'SOURCE_HASH_STALE',
@@ -478,7 +472,7 @@ export async function lintChapter(
     }
   }
 
-  const status = await getWorkspaceStatus(bookRoot);
+  const status = await getWorkspaceStatus(bookRoot, snapshot);
   const blockingDirty = filterBlockingDirtyEntries(status.dirty, {
     chapterId,
     chapterOrder,

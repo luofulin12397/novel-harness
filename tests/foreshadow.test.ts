@@ -1,3 +1,4 @@
+import { signOff } from './review-helper.js';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -24,7 +25,6 @@ import {
   stageCommit,
   stageSubmit,
   type CliIo,
-  type CriticReport,
   type ForeshadowEvent,
   type StateDelta,
 } from '../src/index.js';
@@ -79,21 +79,6 @@ async function ensureTestWordBounds(bookRoot: string): Promise<void> {
   }
 }
 
-async function writePassingCriticReport(bookRoot: string, chapterId: string): Promise<string> {
-  const reportPath = path.join(bookRoot, `${chapterId}.critic-pass.json`);
-  const report: CriticReport = {
-    chapterId,
-    passed: true,
-    deltaAuditPassed: true,
-    critics: [
-      { critic: 'consistency', passed: true, issues: [] },
-      { critic: 'reader', passed: true, issues: [] },
-    ],
-  };
-  await fs.writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
-  return reportPath;
-}
-
 async function commitChapterDelta(
   bookRoot: string,
   chapterId: string,
@@ -105,8 +90,8 @@ async function commitChapterDelta(
   const deltaPath = path.join(bookRoot, `${chapterId}.delta.input.json`);
   await fs.writeFile(deltaPath, `${JSON.stringify(delta, null, 2)}\n`, 'utf8');
   await stageSubmit({ bookRoot, chapterId, deltaFilePath: deltaPath });
-  const criticReportPath = await writePassingCriticReport(bookRoot, chapterId);
-  await stageCommit({ bookRoot, chapterId, criticReportPath });
+  await signOff(bookRoot, chapterId);
+  await stageCommit({ bookRoot, chapterId });
 }
 
 function st(day: number, slot = 1, era = 'era1') {
@@ -622,7 +607,6 @@ describe('Event-sourced Foreshadowing & Callback ledger', () => {
     await ensureTestWordBounds(bookRoot);
     await fs.writeFile(badDeltaPath, `${JSON.stringify(badDelta, null, 2)}\n`, 'utf8');
     await stageSubmit({ bookRoot, chapterId: 'ch-001', deltaFilePath: badDeltaPath });
-    const badCriticPath = await writePassingCriticReport(bookRoot, 'ch-001');
 
     // L1 lint rejects illegal transition with exit code 3; stage commit blocks with exit code 4 (L1_LINT_FAILED)
     const badLintIo = createMemoryIo();
@@ -651,8 +635,6 @@ describe('Event-sourced Foreshadowing & Callback ledger', () => {
         'commit',
         '--chapter',
         'ch-001',
-        '--critic-report',
-        badCriticPath,
       ],
       badCommitIo.io,
     );

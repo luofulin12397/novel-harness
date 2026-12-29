@@ -41,6 +41,20 @@ export const GateRecordSchema = z.object({
   status: GateStatusSchema,
   retryCount: z.number().int().nonnegative().default(0),
   sourceHashes: z.record(z.string(), z.string()).default({}),
+  submission: z.object({ id: z.string(), deltaHash: z.string(), dependencyDigest: z.string() }).optional(),
+  failedReviews: z.array(z.string()).optional(),
+  approval: z
+    .object({
+      reviewId: z.string(),
+      contentHash: z.string(),
+      deltaHash: z.string(),
+      verdict: z.enum(['pass', 'revise']),
+      actor: z.string().trim().min(1),
+      timestamp: z.string(),
+      reason: z.string().optional(),
+      findingIds: z.array(z.string()),
+    })
+    .optional(),
   committedDeltaHash: z.string().optional(),
   note: z.string().optional(),
   staleConflict: StaleConflictSummarySchema.optional(),

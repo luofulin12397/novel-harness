@@ -1,10 +1,6 @@
 import { migration } from './migration.js';
 import path from 'node:path';
-import {
-  ForeshadowEventSchema,
-  GatesLedgerSchema,
-  type GateRecord,
-} from '../schemas/index.js';
+import { ForeshadowEventSchema, GatesLedgerSchema, type GateRecord } from '../schemas/index.js';
 import {
   assertValidWorkspace,
   loadGenreProfile,
@@ -36,7 +32,10 @@ export interface WorkspaceStatusResult {
   gates: Record<string, GateRecord>;
 }
 
-export async function getWorkspaceStatus(bookRootInput: string): Promise<WorkspaceStatusResult> {
+export async function getWorkspaceStatus(
+  bookRootInput: string,
+  snapshot?: { file: string; contentHash: string },
+): Promise<WorkspaceStatusResult> {
   const bookRoot = path.resolve(bookRootInput);
   const bookConfig = await assertValidWorkspace(bookRoot);
   const genreProfile = await loadGenreProfile(bookRoot, bookConfig.profile);
@@ -47,7 +46,7 @@ export async function getWorkspaceStatus(bookRootInput: string): Promise<Workspa
   const foreshadowPath = resolveWithinBookRoot(bookRoot, WORKSPACE_PATHS.foreshadowEvents);
   const foreshadowEvents = await readJsonl(foreshadowPath, ForeshadowEventSchema);
 
-  const { dirty, stale, effectiveGates } = await inspectGateDrift(bookRoot, gatesLedger);
+  const { dirty, stale, effectiveGates } = await inspectGateDrift(bookRoot, gatesLedger, snapshot);
 
   const replayedThreads = replayForeshadowing(foreshadowEvents, { strict: false });
   const unscheduledForeshadow: UnscheduledForeshadowEntry[] = replayedThreads

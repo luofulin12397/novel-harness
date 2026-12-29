@@ -1,3 +1,8 @@
+import { block, candidate, type Candidate } from './candidate.js';
+import { blockers, verifiedReview } from './review.js';
+import { checkPinnedBudget } from './pinned-budget.js';
+import { requireContinuation } from './migration.js';
+import { lintChapter } from './lint.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { EXIT_GATE_BLOCK, NovelError } from '../errors.js';
@@ -30,6 +35,9 @@ export interface GateTransitionOptions {
   targetId: string;
   note?: string;
   actor?: string;
+  override?: string;
+  reason?: string;
+  reviewId?: string;
 }
 
 export interface GateTransitionResult {
@@ -46,7 +54,7 @@ const LEGAL_APPROVE_SOURCES: Record<GateTargetType, ReadonlySet<GateStatus>> = {
   book: new Set<GateStatus>(['draft', 'lint_passed', 'critic_passed', 'escalated']),
   part: new Set<GateStatus>(['draft', 'lint_passed', 'critic_passed', 'escalated']),
   event: new Set<GateStatus>(['draft', 'lint_passed', 'critic_passed', 'escalated']),
-  chapter: new Set<GateStatus>(['lint_passed', 'critic_passed', 'escalated']),
+  chapter: new Set<GateStatus>(['staged', 'lint_passed', 'critic_passed', 'escalated']),
 };
 
 const LEGAL_ESCALATE_SOURCES: ReadonlySet<GateStatus> = new Set<GateStatus>([
@@ -63,6 +71,7 @@ const HASH_SENSITIVE_STATUSES: ReadonlySet<GateStatus> = new Set<GateStatus>([
   'lint_passed',
   'critic_passed',
   'approved',
+  'escalated',
 ]);
 
 interface DiscoveredTarget {
@@ -154,11 +163,7 @@ async function discoverGateTarget(
     WORKSPACE_PATHS.chaptersOutlineDir,
     targetId,
   );
-  const chapterProseFile = await findMatchingMarkdownInDir(
-    bookRoot,
-    WORKSPACE_PATHS.chaptersDir,
-    targetId,
-  );
+  const chapterProseFile = await findMatchingMarkdownInDir(bookRoot, WORKSPACE_PATHS.chaptersDir, targetId);
   if (chapterOutlineFile || chapterProseFile) {
     const files: string[] = [];
     if (chapterOutlineFile) files.push(chapterOutlineFile);
@@ -183,6 +188,7 @@ async function discoverGateTarget(
 async function computeEffectiveStatus(
   bookRoot: string,
   existingRecord?: GateRecord,
+  snapshot?: Candidate,
 ): Promise<GateStatus> {
   if (!existingRecord) {
     return 'draft';
@@ -193,7 +199,7 @@ async function computeEffectiveStatus(
   }
 
   if (HASH_SENSITIVE_STATUSES.has(existingRecord.status)) {
-    if (await isGateRecordDrifted(bookRoot, existingRecord)) {
+    if (await isGateRecordDrifted(bookRoot, existingRecord, snapshot)) {
       return 'dirty';
     }
   }
@@ -204,7 +210,8 @@ async function computeEffectiveStatus(
 export async function approveGate(options: GateTransitionOptions): Promise<GateTransitionResult> {
   const bookRoot = path.resolve(options.bookRoot);
   const targetId = options.targetId.trim();
-  const actor = options.actor ?? 'cli';
+  const actor = options.actor?.trim() ?? 'cli';
+  if (!actor) block('INVALID_ACTOR', 'Actor must be nonempty');
 
   await assertValidWorkspace(bookRoot);
 
@@ -213,7 +220,10 @@ export async function approveGate(options: GateTransitionOptions): Promise<GateT
     const ledger = await readJsonFile(gatesPath, GatesLedgerSchema);
     const existingRecord = ledger.gates[targetId];
 
-    const discovered = await discoverGateTarget(bookRoot, targetId, existingRecord);
+    const discovered =
+      existingRecord?.targetType === 'chapter'
+        ? { targetType: existingRecord.targetType, files: Object.keys(existingRecord.sourceHashes) }
+        : await discoverGateTarget(bookRoot, targetId, existingRecord);
     if (!discovered) {
       throw new NovelError(
         'GATE_TARGET_NOT_FOUND',
@@ -223,7 +233,12 @@ export async function approveGate(options: GateTransitionOptions): Promise<GateT
       );
     }
 
-    const effectiveStatus = await computeEffectiveStatus(bookRoot, existingRecord);
+    const config = await assertValidWorkspace(bookRoot);
+    await checkPinnedBudget(bookRoot, config.contextBudget);
+    const snap = existingRecord?.submission && discovered.targetType === 'chapter'
+      ? await candidate(bookRoot, targetId, config, existingRecord)
+      : undefined;
+    const effectiveStatus = await computeEffectiveStatus(bookRoot, existingRecord, snap);
     const allowedSources = LEGAL_APPROVE_SOURCES[discovered.targetType];
 
     if (!allowedSources.has(effectiveStatus)) {
@@ -261,18 +276,64 @@ export async function approveGate(options: GateTransitionOptions): Promise<GateT
       }
     }
 
-    const includeCanon =
-      discovered.targetType === 'book' || discovered.targetType === 'chapter';
-    const sourceHashes = await computeTrackedSourceHashes(bookRoot, discovered.files, {
-      includeCanon,
-    });
     const now = new Date().toISOString();
-
+    let approval: GateRecord['approval'];
+    let sourceHashes: Record<string, string>;
+    if (discovered.targetType === 'chapter') {
+      await requireContinuation(bookRoot, targetId);
+      if (!snap) block('REVIEW_REQUIRED', 'Approve only a staged, finalized chapter review');
+      const review = await verifiedReview(bookRoot, config, targetId, snap);
+      const ids = blockers(review);
+      const supplied =
+        options.override
+          ?.split(',')
+          .map((s) => s.trim())
+          .sort() ?? [];
+      if (options.reviewId !== undefined && options.reviewId !== review.id)
+        block('STALE_REVIEW', 'Review ID changed');
+      if (JSON.stringify(ids) !== JSON.stringify(supplied))
+        block('OVERRIDE_REQUIRED', 'List exactly the blocking finding IDs', {
+          reviewId: review.id,
+          findingIds: ids,
+        });
+      if (
+        (ids.length || effectiveStatus === 'escalated') &&
+        (!options.actor?.trim() || !options.reason?.trim() || options.reviewId !== review.id)
+      ) {
+        block('OVERRIDE_REQUIRED', 'Escalations and overrides require --review-id, --actor and --reason');
+      }
+      const lint = await lintChapter(
+        bookRoot,
+        { chapterId: targetId, allowUpstreamOrphanRetraction: true },
+        snap,
+      );
+      if (!lint.ok) block('L1_LINT_FAILED', 'Hard validation errors prevent approval', lint.errors);
+      approval = {
+        actor,
+        timestamp: now,
+        reviewId: review.id,
+        contentHash: snap.contentHash,
+        deltaHash: snap.deltaHash,
+        verdict: review.verdict,
+        findingIds: ids,
+        reason: options.reason,
+      };
+      sourceHashes = snap.delta.sourceHashes;
+    } else {
+      if (options.override !== undefined || options.reviewId !== undefined)
+        block('INVALID_OVERRIDE', 'No chapter findings for this target');
+      sourceHashes = await computeTrackedSourceHashes(bookRoot, discovered.files, {
+        includeCanon: discovered.targetType === 'book',
+      });
+    }
     const updatedRecord: GateRecord = {
       targetId,
       targetType: discovered.targetType,
       status: 'approved',
-      retryCount: effectiveStatus === 'escalated' ? 0 : (existingRecord?.retryCount ?? 0),
+      approval,
+      submission: existingRecord?.submission,
+      failedReviews: existingRecord?.failedReviews,
+      retryCount: existingRecord?.retryCount ?? 0,
       sourceHashes,
       ...(existingRecord?.committedDeltaHash !== undefined
         ? { committedDeltaHash: existingRecord.committedDeltaHash }
@@ -303,6 +364,7 @@ export async function approveGate(options: GateTransitionOptions): Promise<GateT
           targetType: discovered.targetType,
           fromStatus: effectiveStatus,
           toStatus: 'approved',
+          approval,
           ...(options.note !== undefined ? { note: options.note } : {}),
           sourceHashes,
         },
@@ -372,6 +434,8 @@ export async function escalateGate(options: GateTransitionOptions): Promise<Gate
       targetId,
       targetType: discovered.targetType,
       status: 'escalated',
+      submission: existingRecord?.submission,
+      failedReviews: existingRecord?.failedReviews,
       retryCount: existingRecord?.retryCount ?? 0,
       sourceHashes,
       ...(existingRecord?.committedDeltaHash !== undefined

@@ -66,6 +66,7 @@ export function registerContextCommand(program: Command, io: CliIo): void {
             : 'Trimmed sections: none';
         return [
           `Context Pack built for Chapter ${res.chapterId} (${res.storyTimeRange.from} -> ${res.storyTimeRange.to})`,
+          'Dependency digest: ' + res.dependencyDigest,
           `Tokens: ${res.tokenEstimate} / ${res.tokenBudget}`,
           `Pinned Axioms: ${res.pack.pinnedAxioms.length} | Canon Cards: ${res.pack.canonCards.length} | Active Foreshadowing: ${res.pack.activeForeshadowing.length} | Recent Summaries: ${res.pack.summaries.recentChapters.length}`,
           trimmedLine,

@@ -179,7 +179,7 @@ export type CriticPassResult = z.infer<typeof CriticPassResultSchema>;
 export const CriticReportSchema = z.object({
   chapterId: z.string().min(1),
   passed: z.boolean(),
-  critics: z.array(CriticPassResultSchema).default([]),
+  critics: z.array(CriticPassResultSchema).min(1),
   deltaAuditPassed: z.boolean().default(true),
   retryCount: z.number().int().nonnegative().optional(),
   notes: z.string().optional(),

@@ -1,3 +1,5 @@
+import { dependencies, receiptPath, block } from './candidate.js';
+import { atomicWriteJson, withWorkspaceLock } from '../storage/index.js';
 import { requireContinuation } from './migration.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -47,11 +49,7 @@ import {
   materializeContinuityState,
   materializeWorkspaceContinuityState,
 } from './continuity.js';
-import {
-  compareChapterOrder,
-  loadForeshadowEvents,
-  replayForeshadowing,
-} from './foreshadow.js';
+import { compareChapterOrder, loadForeshadowEvents, replayForeshadowing } from './foreshadow.js';
 import { filterBlockingDirtyEntries } from './impact.js';
 import { checkPinnedBudget } from './pinned-budget.js';
 import { loadAndValidateOutline } from './outline.js';
@@ -108,9 +106,19 @@ export interface ContextPackAxiom {
   content: string;
 }
 
-export type ContextPackEventSlice = Pick<EventOutline,
-  'id' | 'title' | 'partId' | 'preconditions' | 'postconditions' | 'scene' | 'sequel' |
-  'turn' | 'consequence' | 'pacingBeat' | 'suggestedChapters'
+export type ContextPackEventSlice = Pick<
+  EventOutline,
+  | 'id'
+  | 'title'
+  | 'partId'
+  | 'preconditions'
+  | 'postconditions'
+  | 'scene'
+  | 'sequel'
+  | 'turn'
+  | 'consequence'
+  | 'pacingBeat'
+  | 'suggestedChapters'
 >;
 
 export interface ContextPackChapterPlan {
@@ -182,6 +190,7 @@ export interface BuildContextPackOptions {
 }
 
 export interface BuildContextPackResult {
+  dependencyDigest: string;
   chapterId: string;
   storyTimeRange: { from: string; to: string };
   tokenEstimate: number;
@@ -345,8 +354,7 @@ function trimPackToBudget(
       const item = pack.activeForeshadowing[i];
       if (!item) continue;
       const isDirectlyAnchored =
-        item.targetAnchor?.eventId !== undefined &&
-        chapterEventIds.has(item.targetAnchor.eventId);
+        item.targetAnchor?.eventId !== undefined && chapterEventIds.has(item.targetAnchor.eventId);
       if (!isDirectlyAnchored) {
         pack.activeForeshadowing.splice(i, 1);
         trimmedSections.add('activeForeshadowing.unanchored');
@@ -369,11 +377,7 @@ function trimPackToBudget(
   }
 
   if (current > budget && pack.continuitySlice.epistemic.beliefs.length > 0) {
-    for (
-      let i = pack.continuitySlice.epistemic.beliefs.length - 1;
-      i >= 0 && current > budget;
-      i -= 1
-    ) {
+    for (let i = pack.continuitySlice.epistemic.beliefs.length - 1; i >= 0 && current > budget; i -= 1) {
       const belief = pack.continuitySlice.epistemic.beliefs[i];
       if (belief && !seedIdSet.has(belief.holderId)) {
         pack.continuitySlice.epistemic.beliefs.splice(i, 1);
@@ -477,6 +481,7 @@ export async function buildContextPack(
 
   const bookConfig = await assertValidWorkspace(bookRoot);
   await requireContinuation(bookRoot, chapterId);
+  const dependencyDigest = await dependencies(bookRoot, bookConfig);
   const genreProfile = await loadGenreProfile(bookRoot, bookConfig.profile);
   const tokenBudget = options.budget ?? bookConfig.contextBudget.defaultTokens;
 
@@ -586,10 +591,7 @@ export async function buildContextPack(
     excludeChapterId: chapterId,
   });
 
-  const relevantEntityIds = new Set<string>([
-    ...seedIdSet,
-    ...canonCards.map((c) => c.id),
-  ]);
+  const relevantEntityIds = new Set<string>([...seedIdSet, ...canonCards.map((c) => c.id)]);
 
   const charactersSlice: Record<string, CharacterState> = {};
   for (const charId of Object.keys(fullState.characters).sort(compareOrderKey)) {
@@ -609,9 +611,10 @@ export async function buildContextPack(
 
   const { inkos } = fullState;
   if (inkos) {
-    inkos.facts = inkos.facts.filter(f => f.validUntilChapter == null || f.validUntilChapter >= inkos.chapter)
-      .sort((a,b) => (a.sourceChapter ?? 0) - (b.sourceChapter ?? 0));
-    inkos.hooks.sort((a,b) => a.startChapter - b.startChapter);
+    inkos.facts = inkos.facts
+      .filter((f) => f.validUntilChapter == null || f.validUntilChapter >= inkos.chapter)
+      .sort((a, b) => (a.sourceChapter ?? 0) - (b.sourceChapter ?? 0));
+    inkos.hooks.sort((a, b) => a.startChapter - b.startChapter);
     inkos.summaries = inkos.summaries.slice(-3);
   }
   const continuitySlice: ContextPackContinuitySlice = {
@@ -639,13 +642,9 @@ export async function buildContextPack(
     .filter((t) => t.isActive)
     .sort((a, b) => {
       const aDirect =
-        a.targetAnchor?.eventId !== undefined && chapterEventIds.has(a.targetAnchor.eventId)
-          ? 0
-          : 1;
+        a.targetAnchor?.eventId !== undefined && chapterEventIds.has(a.targetAnchor.eventId) ? 0 : 1;
       const bDirect =
-        b.targetAnchor?.eventId !== undefined && chapterEventIds.has(b.targetAnchor.eventId)
-          ? 0
-          : 1;
+        b.targetAnchor?.eventId !== undefined && chapterEventIds.has(b.targetAnchor.eventId) ? 0 : 1;
       if (aDirect !== bDirect) return aDirect - bDirect;
       return compareOrderKey(a.foreshadowId, b.foreshadowId);
     })
@@ -672,8 +671,7 @@ export async function buildContextPack(
       ? summariesLedger.book.trim()
       : (loaded.book?.data.premise ?? loaded.book?.body.trim() ?? '');
 
-  const partSummary =
-    primaryPartId !== undefined ? (summariesLedger.parts[primaryPartId] ?? '') : '';
+  const partSummary = primaryPartId !== undefined ? (summariesLedger.parts[primaryPartId] ?? '') : '';
 
   const recentChapters: ContextPackChapterSummary[] = Object.keys(summariesLedger.chapters)
     .filter((cid) => compareChapterOrder(cid, chapterId, chapterOrder) < 0)
@@ -706,9 +704,7 @@ export async function buildContextPack(
         title: chapterDoc.data.title,
         pov: chapterDoc.data.pov,
         hook: chapterDoc.data.hook,
-        ...(chapterDoc.data.targetWords !== undefined
-          ? { targetWords: chapterDoc.data.targetWords }
-          : {}),
+        ...(chapterDoc.data.targetWords !== undefined ? { targetWords: chapterDoc.data.targetWords } : {}),
         scenes: chapterDoc.data.scenes,
         notes: chapterDoc.body.trim(),
       },
@@ -730,8 +726,14 @@ export async function buildContextPack(
     chapterEventIds,
   );
 
+  await withWorkspaceLock(bookRoot, async () => {
+    if ((await dependencies(bookRoot, bookConfig)) !== dependencyDigest)
+      block('CONTEXT_DRIFT', 'Context changed while building');
+    await atomicWriteJson(receiptPath(bookRoot, chapterId), { dependencyDigest });
+  });
   return {
     chapterId,
+    dependencyDigest,
     storyTimeRange: { from: earliestOrderKey, to: latestOrderKey },
     tokenEstimate,
     tokenBudget,

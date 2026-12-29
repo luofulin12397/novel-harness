@@ -200,18 +200,14 @@ it('preserves both projections, raw receipts, attribution and budget diagnostics
       },
     ],
   });
-  await put(out + '/review.json', {
-    chapterId: 'ch-006',
-    passed: true,
-    deltaAuditPassed: true,
-    critics: [{ critic: 'reader', passed: true, issues: [] }],
-  });
   for (const args of [
-    ['stage', 'submit', '--file', out + '/delta.json'],
-    ['lint'],
-    ['stage', 'commit', '--critic-report', out + '/review.json'],
+    ['stage', 'submit', '--file', out + '/delta.json', '--chapter', 'ch-006'],
+    ['lint', '--chapter', 'ch-006'],
+    ['review', 'finalize', '--chapter', 'ch-006', '--complete', 'consistency,reader,delta'],
+    ['gate', 'approve', '--target', 'ch-006'],
+    ['stage', 'commit', '--chapter', 'ch-006'],
   ]) {
-    const r = await book(...args, '--chapter', 'ch-006');
+    const r = await book(...args);
     expect(r.code, JSON.stringify(r.data)).toBe(0);
   }
   const latest = JSON.parse(await fs.readFile(out + '/.novel/state/materialized/latest.json', 'utf8'));
