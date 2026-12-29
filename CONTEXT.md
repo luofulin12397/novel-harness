@@ -95,3 +95,15 @@ _Avoid_: Summarizer, extractor, scribe
 **State Delta**:
 The staged, evidence-backed record of state mutations and Read-Set dependencies extracted from a Chapter, validated before atomic commit into Continuity State.
 _Avoid_: Diff, patch, changelog
+
+**Part Guardrails**:
+Compact macro boundaries injected into a Context Pack—active Part chapter budget, committed chapter count, climax summary, remaining events, and per-Event completion eligibility—so single-chapter drafting and critique never prematurely resolve a Part-level arc or antagonist.
+_Avoid_: Full outline dump, macro prompt
+
+**Novel Studio**:
+The local, zero-LLM read-only web reader, entity/state visualizer, editor-annotation desk (`.novel/studio-notes.json`), and ebook exporter that projects Book Workspace files and Continuity State in real time without mutating story truth or Gates.
+_Avoid_: CMS, cloud editor, AI dashboard
+
+**Chief Editor**:
+An independent, read-only holistic audit role run every 10 Chapters or at Part milestones (ideally on a different model family from the Drafter) to catch cross-chapter seams, cash/document-copy ledgers, recurring machine habits, and rescue-formula fatigue.
+_Avoid_: Single-chapter reviewer, copyeditor

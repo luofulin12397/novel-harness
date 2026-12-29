@@ -1,46 +1,23 @@
-import fs from 'node:fs/promises';
+import {
+  compareOrderKey,
+  loadCommittedSceneDeltas,
+  materializeWorkspaceContinuityState,
+} from '../domain/continuity.js';
 import path from 'node:path';
-import { parse as parseYaml } from 'yaml';
-import { countProseWords } from '../domain/lint.js';
 import { measurePinnedBudget } from '../domain/pinned-budget.js';
 import { getWorkspaceStatus } from '../domain/status.js';
 import { ContextBudgetConfigSchema } from '../schemas/index.js';
 import { parseMarkdownWithFrontmatter } from '../storage/markdown.js';
 import { resolveWithinBookRoot } from '../storage/path-guard.js';
 import { loadGenreProfile } from '../storage/workspace.js';
+import type { CommittedSceneDelta, EpistemicFact, StateMutation } from '../schemas/index.js';
+import { readEditorNotes, type StudioEditorNote } from './notes.js';
+import { extractHeadingTitle, listFiles, readManuscript, readTextOptional } from './export.js';
 
-export interface StudioMutation {
-  type: string;
-  characterId?: string;
-  itemId?: string;
-  locationId?: string;
-  holderId?: string;
-  propositionId?: string;
-  stance?: string;
-  truthValue?: boolean;
-  key?: string;
-  value?: unknown;
-  evidenceQuote?: string;
-}
-
-export interface StudioSceneDelta {
-  sceneId: string;
-  chapterId: string;
-  eventId?: string;
-  pov?: string;
-  storyTime?: Record<string, unknown>;
-  mutations: StudioMutation[];
-  committedAt?: string;
-}
-
-export interface StudioEditorNote {
-  id: string;
-  chapterId: string;
-  quote: string;
-  note: string;
-  status: 'open' | 'resolved';
-  createdAt: string;
-}
+export { buildExportDocument } from './export.js';
+export { readEditorNotes, writeEditorNotes, type StudioEditorNote } from './notes.js';
+export type StudioMutation = StateMutation;
+export type StudioSceneDelta = CommittedSceneDelta;
 
 export interface StudioChapter {
   id: string;
@@ -108,12 +85,11 @@ export interface StudioPlannedCast {
   entityId: string | null;
 }
 
-export interface StudioTimelinePoint {
+export interface StudioTimelinePoint extends EpistemicFact {
   chapterId: string;
   chapterTitle: string;
   asOfStoryTime: string;
   characters: Record<string, { alive: boolean; location: string | null; possessions: string[] }>;
-  beliefs: Array<{ holderId: string; propositionId: string; stance: string; truthValue?: boolean }>;
 }
 
 export interface StudioAuditEntry {
@@ -193,15 +169,6 @@ export interface StudioSnapshot {
   notes: StudioEditorNote[];
 }
 
-async function readTextOptional(absPath: string): Promise<string> {
-  try {
-    return await fs.readFile(absPath, 'utf8');
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return '';
-    throw err;
-  }
-}
-
 async function readJsonOptional<T = Record<string, unknown>>(absPath: string): Promise<T | null> {
   const raw = await readTextOptional(absPath);
   if (!raw.trim()) return null;
@@ -210,24 +177,6 @@ async function readJsonOptional<T = Record<string, unknown>>(absPath: string): P
   } catch {
     return null;
   }
-}
-
-async function listFiles(dirPath: string, ext: string): Promise<string[]> {
-  try {
-    const entries = await fs.readdir(dirPath, { withFileTypes: true });
-    return entries
-      .filter((e) => e.isFile() && e.name.endsWith(ext))
-      .map((e) => e.name)
-      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
-    throw err;
-  }
-}
-
-function extractHeadingTitle(markdown: string, fallback: string): string {
-  const match = /^#\s+(.+)$/m.exec(markdown);
-  return match?.[1]?.trim() || fallback;
 }
 
 function toStringArray(val: unknown): string[] {
@@ -265,119 +214,34 @@ function parsePlannedCast(castMd: string, entities: StudioEntity[]): StudioPlann
   return results;
 }
 
-function replayTimeline(
-  chapters: Array<{ id: string; title: string }>,
-  sceneDeltas: StudioSceneDelta[],
-): StudioTimelinePoint[] {
-  const chars: Record<string, { alive: boolean; location: string | null; possessions: string[] }> = {};
-  const beliefMap = new Map<
-    string,
-    { holderId: string; propositionId: string; stance: string; truthValue?: boolean }
-  >();
-  let asOf = '';
-
-  const deltasByCh = new Map<string, StudioSceneDelta[]>();
-  for (const d of sceneDeltas) {
-    const list = deltasByCh.get(d.chapterId) ?? [];
-    list.push(d);
-    deltasByCh.set(d.chapterId, list);
-  }
-
-  const ensureChar = (cid: string) => {
-    if (!chars[cid]) chars[cid] = { alive: true, location: null, possessions: [] };
-    return chars[cid];
-  };
-
+async function buildTimeline(root: string, chapters: StudioChapter[]): Promise<StudioTimelinePoint[]> {
   const timeline: StudioTimelinePoint[] = [];
-  for (const ch of chapters) {
-    const list = deltasByCh.get(ch.id) ?? [];
-    for (const sc of list) {
-      if (sc.storyTime?.orderKey) asOf = String(sc.storyTime.orderKey);
-      for (const m of sc.mutations ?? []) {
-        if (m.type === 'character.location' && m.characterId) {
-          ensureChar(m.characterId).location = m.locationId ?? null;
-        } else if (m.type === 'character.possession.add' && m.characterId && m.itemId) {
-          const c = ensureChar(m.characterId);
-          if (!c.possessions.includes(m.itemId)) c.possessions.push(m.itemId);
-        } else if (m.type === 'character.possession.remove' && m.characterId && m.itemId) {
-          const c = ensureChar(m.characterId);
-          c.possessions = c.possessions.filter((x) => x !== m.itemId);
-        } else if (m.type === 'character.alive' && m.characterId) {
-          ensureChar(m.characterId).alive = Boolean(m.value);
-        } else if (m.type === 'epistemic.belief' && m.holderId && m.propositionId && m.stance) {
-          const key = `${m.holderId}::${m.propositionId}`;
-          beliefMap.set(key, {
-            holderId: m.holderId,
-            propositionId: m.propositionId,
-            stance: m.stance,
-            truthValue: m.truthValue,
-          });
-        }
+  const visible: CommittedSceneDelta[] = [];
+  let mainline: string | undefined;
+  for (const chapter of chapters) {
+    // Delivery order limits disclosure. Flashbacks contribute facts without rewinding the clock.
+    const scenes = chapter.outline?.frontmatter.scenes;
+    const flashbacks = new Set(Array.isArray(scenes)
+      ? scenes.filter(s => s?.isFlashback === true).map(s => s.id)
+      : []);
+    for (const delta of chapter.deltas) {
+      visible.push(delta);
+      const key = delta.storyTime.orderKey;
+      if (!flashbacks.has(delta.sceneId) && (!mainline || compareOrderKey(key, mainline) > 0)) {
+        mainline = key;
       }
     }
-
-    // Snapshot deep copy after this chapter
-    const charCopy: StudioTimelinePoint['characters'] = {};
-    for (const [k, v] of Object.entries(chars)) {
-      charCopy[k] = { alive: v.alive, location: v.location, possessions: [...v.possessions] };
-    }
+    const state = await materializeWorkspaceContinuityState(root, { asOfOrderKey: mainline }, visible);
     timeline.push({
-      chapterId: ch.id,
-      chapterTitle: ch.title,
-      asOfStoryTime: asOf || '开局',
-      characters: charCopy,
-      beliefs: [...beliefMap.values()].map((b) => ({ ...b })),
+      chapterId: chapter.id,
+      chapterTitle: chapter.title,
+      asOfStoryTime: state.asOfStoryTime ?? '开局',
+      characters: Object.fromEntries(Object.entries(state.characters).map(([id, c]) =>
+        [id, { alive: c.alive, location: c.location ?? null, possessions: c.possessions }])),
+      ...state.epistemic,
     });
   }
-
   return timeline;
-}
-
-export async function readEditorNotes(bookRoot: string): Promise<StudioEditorNote[]> {
-  const abs = resolveWithinBookRoot(path.resolve(bookRoot), '.novel/studio-notes.json');
-  const data = await readJsonOptional<StudioEditorNote[]>(abs);
-  return Array.isArray(data) ? data : [];
-}
-
-export async function writeEditorNotes(bookRoot: string, notes: StudioEditorNote[]): Promise<void> {
-  const abs = resolveWithinBookRoot(path.resolve(bookRoot), '.novel/studio-notes.json');
-  await fs.mkdir(path.dirname(abs), { recursive: true });
-  await fs.writeFile(abs, JSON.stringify(notes, null, 2), 'utf8');
-}
-
-export async function buildExportDocument(
-  bookRoot: string,
-  format: 'txt' | 'md',
-): Promise<{ filename: string; content: string; contentType: string }> {
-  const snap = await buildStudioSnapshot(bookRoot);
-  const safeTitle = snap.book.title.replace(/[/\\:*?"<>|]/g, '_') || snap.book.id;
-  if (format === 'md') {
-    const parts = [
-      `# ${snap.book.title}\n`,
-      `> 累计 ${snap.stats.chapterCount} 章 · ${snap.stats.totalWords.toLocaleString('zh-CN')} 字 · 导出时间 ${snap.generatedAt}\n`,
-      ...snap.chapters.map((c) => c.prose.trim()),
-    ];
-    return {
-      filename: `${safeTitle}.md`,
-      content: parts.join('\n\n---\n\n') + '\n',
-      contentType: 'text/markdown; charset=utf-8',
-    };
-  }
-  const txtChapters = snap.chapters.map((c) => {
-    const body = c.prose
-      .replace(/^---[\s\S]*?---\r?\n?/, '')
-      .replace(/^#\s+.*\r?\n?/, '')
-      .replace(/\*\*([^*]+)\*\*/g, '$1')
-      .replace(/`([^`]+)`/g, '$1')
-      .trim();
-    return `${c.title}\n\n${body}`;
-  });
-  const header = `${snap.book.title}\n共 ${snap.stats.chapterCount} 章 · ${snap.stats.totalWords} 字\n========================================\n\n`;
-  return {
-    filename: `${safeTitle}.txt`,
-    content: header + txtChapters.join('\n\n\n') + '\n',
-    contentType: 'text/plain; charset=utf-8',
-  };
 }
 
 export async function buildStudioSnapshot(bookRoot: string): Promise<StudioSnapshot> {
@@ -385,13 +249,12 @@ export async function buildStudioSnapshot(bookRoot: string): Promise<StudioSnaps
   const at = (rel: string) => resolveWithinBookRoot(root, rel);
 
   const [
-    bookYamlRaw,
+    manuscript,
     premiseRaw,
     castRaw,
     arcRaw,
     axiomsRaw,
     styleGuideRaw,
-    gatesJson,
     summariesJson,
     stateJson,
     foreshadowRaw,
@@ -399,13 +262,12 @@ export async function buildStudioSnapshot(bookRoot: string): Promise<StudioSnaps
     notes,
     workspaceStatus,
   ] = await Promise.all([
-    readTextOptional(at('book.yaml')),
+    readManuscript(root),
     readTextOptional(at('premise.md')),
     readTextOptional(at('cast.md')),
     readTextOptional(at('arc.md')),
     readTextOptional(at('canon/axioms/core.md')),
     readTextOptional(at('style_guide.md')),
-    readJsonOptional<Record<string, Record<string, unknown>>>(at('.novel/gates.json')),
     readJsonOptional<{ chapters?: Record<string, string> }>(at('.novel/summaries.json')),
     readJsonOptional<Record<string, unknown>>(at('.novel/state/materialized/latest.json')),
     readTextOptional(at('.novel/foreshadow/events.jsonl')),
@@ -414,7 +276,7 @@ export async function buildStudioSnapshot(bookRoot: string): Promise<StudioSnaps
     getWorkspaceStatus(root).catch(() => null),
   ]);
 
-  const bookRaw = (bookYamlRaw ? parseYaml(bookYamlRaw) : {}) as Record<string, unknown>;
+  const { bookRaw } = manuscript;
   const profileName = String(bookRaw.profile ?? 'mystery-mid');
   const genreProfile = await loadGenreProfile(root, profileName).catch(() => null);
   const targetWordRange: [number, number] | null = genreProfile
@@ -430,10 +292,7 @@ export async function buildStudioSnapshot(bookRoot: string): Promise<StudioSnaps
   }));
   const { axiomsChars, axiomsLimit, styleChars, styleLimit } = measuredBudget;
 
-  const allGates = (gatesJson && typeof gatesJson === 'object' ? gatesJson : {}) as Record<
-    string,
-    Record<string, unknown>
-  >;
+  const allGates = workspaceStatus?.gates ?? {};
   const prewriteGates: Record<string, Record<string, unknown>> = {};
   for (const [k, v] of Object.entries(allGates)) {
     if (k.startsWith('prewrite:')) {
@@ -479,12 +338,7 @@ export async function buildStudioSnapshot(bookRoot: string): Promise<StudioSnaps
   }
 
   // Load scene deltas
-  const sceneFiles = await listFiles(at('.novel/state/scenes'), '.json');
-  const sceneDeltas: StudioSceneDelta[] = [];
-  for (const file of sceneFiles) {
-    const d = await readJsonOptional<StudioSceneDelta>(at(`.novel/state/scenes/${file}`));
-    if (d && d.sceneId) sceneDeltas.push(d);
-  }
+  const sceneDeltas = await loadCommittedSceneDeltas(root);
   const deltasByChapter = new Map<string, StudioSceneDelta[]>();
   for (const d of sceneDeltas) {
     const list = deltasByChapter.get(d.chapterId) ?? [];
@@ -492,42 +346,17 @@ export async function buildStudioSnapshot(bookRoot: string): Promise<StudioSnaps
     deltasByChapter.set(d.chapterId, list);
   }
 
-  // Load chapter outlines
-  const chapterOutlineFiles = await listFiles(at('outline/chapters'), '.md');
-  const chapterOutlines = new Map<string, { frontmatter: Record<string, unknown>; body: string }>();
-  for (const file of chapterOutlineFiles) {
-    const raw = await readTextOptional(at(`outline/chapters/${file}`));
-    const parsed = parseMarkdownWithFrontmatter<Record<string, unknown>>(raw, undefined, file);
-    const id = String(parsed.frontmatter.id || file.replace(/\.md$/, ''));
-    chapterOutlines.set(id, { frontmatter: parsed.frontmatter, body: parsed.body.trim() });
-  }
-
-  // Load chapters
-  const chapterFiles = await listFiles(at('chapters'), '.md');
   const chapters: StudioChapter[] = [];
-  for (const file of chapterFiles) {
-    const abs = at(`chapters/${file}`);
-    const [raw, stat] = await Promise.all([readTextOptional(abs), fs.stat(abs)]);
-    const id = file.replace(/\.md$/, '');
-    const outline = chapterOutlines.get(id) ?? null;
-    const review = await readJsonOptional<Record<string, unknown>>(at(`.novel/reviews/${id}.json`));
-    const gate = allGates[`chapter:${id}`] ?? allGates[id] ?? null;
-    const summary = summariesJson?.chapters?.[id] ?? null;
-    const outlineTitle = outline?.frontmatter?.title ? String(outline.frontmatter.title) : '';
-    const proseBody = parseMarkdownWithFrontmatter(raw).body;
+  for (const chapter of manuscript.chapters) {
+    const { id } = chapter;
     chapters.push({
-      id,
-      title: extractHeadingTitle(raw, outlineTitle || id),
-      wordCount: countProseWords(proseBody),
+      ...chapter,
       targetWords: targetWordRange,
-      prose: raw,
-      summary,
-      outline,
-      gate,
-      review,
+      summary: summariesJson?.chapters?.[id] ?? null,
+      gate: allGates[id] ?? allGates[`chapter:${id}`] ?? null,
+      review: await readJsonOptional(at(`.novel/reviews/${id}.json`)),
       submitCount: submitCounts.get(id) ?? 0,
       deltas: deltasByChapter.get(id) ?? [],
-      updatedAt: stat.mtime.toISOString(),
     });
   }
 
@@ -597,10 +426,7 @@ export async function buildStudioSnapshot(bookRoot: string): Promise<StudioSnaps
   }
 
   const plannedCast = parsePlannedCast(castRaw, entities);
-  const stateTimeline = replayTimeline(
-    chapters.map((c) => ({ id: c.id, title: c.title })),
-    sceneDeltas,
-  );
+  const stateTimeline = await buildTimeline(root, chapters);
 
   // Parse foreshadowing jsonl
   const foreshadowMap = new Map<string, StudioForeshadowEvent[]>();
@@ -638,7 +464,7 @@ export async function buildStudioSnapshot(bookRoot: string): Promise<StudioSnaps
       };
     });
 
-  const totalWords = chapters.reduce((sum, ch) => sum + ch.wordCount, 0);
+  const { totalWords, id, title } = manuscript;
   const paidOffForeshadowCount = foreshadows.filter((f) => f.status === 'paid_off').length;
   const openForeshadowCount = foreshadows.filter(
     (f) => f.status === 'planted' || f.status === 'advanced',
@@ -649,8 +475,8 @@ export async function buildStudioSnapshot(bookRoot: string): Promise<StudioSnaps
     generatedAt: new Date().toISOString(),
     bookRoot: root,
     book: {
-      id: String(bookRaw.id || path.basename(root)),
-      title: String(bookRaw.title || path.basename(root)),
+      id,
+      title,
       author: String(bookRaw.author || ''),
       targetChapters: typeof bookRaw.targetChapters === 'number' ? bookRaw.targetChapters : null,
       raw: bookRaw,

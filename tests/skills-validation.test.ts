@@ -9,7 +9,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..');
 const SKILLS_DIR = path.join(REPO_ROOT, 'skills');
 
-const EXPECTED_SKILLS = [
+const CORE_SKILLS = [
   'novel-orchestrator',
   'novel-planner',
   'novel-drafter',
@@ -17,6 +17,8 @@ const EXPECTED_SKILLS = [
   'novel-reader-critic',
   'novel-archivist',
 ] as const;
+
+const ALL_SKILLS = [...CORE_SKILLS, 'novel-chief-editor'] as const;
 
 // Parse the documented argv with Commander itself. Replace leaf actions so examples
 // cannot write a workspace, even if a new subcommand is registered later.
@@ -42,17 +44,20 @@ async function validate(example: string) {
   if (!selected) throw Error('Expected a leaf command');
 }
 const reference = 'novel-orchestrator/references/prewriting.md';
+const extraReferences = [
+  'novel-orchestrator/references/revision.md',
+];
 describe('Host-Agent CLI contracts', () => {
   it('covers the installed skills and the workflow reference', async () => {
     const installed = (await fs.readdir(SKILLS_DIR, { withFileTypes: true }))
       .filter((e) => e.isDirectory())
       .map((e) => e.name);
-    expect(installed.sort()).toEqual([...EXPECTED_SKILLS].sort());
+    expect(installed.sort()).toEqual([...ALL_SKILLS].sort());
     const ref = await fs.readFile(path.join(SKILLS_DIR, reference), 'utf8');
     for (const action of ['init', 'record-stage', 'approve', 'status', 'next-part'])
       expect(ref).toContain('novel prewrite ' + action);
   });
-  it.each(EXPECTED_SKILLS)('%s preserves workflow, ownership and isolation', async (name) => {
+  it.each(CORE_SKILLS)('%s preserves workflow, ownership and isolation', async (name) => {
     const raw = await fs.readFile(path.join(SKILLS_DIR, name, 'SKILL.md'), 'utf8');
     const { frontmatter, body } = parseMarkdownWithFrontmatter(raw);
     expect(frontmatter.name).toBe(name);
@@ -82,7 +87,15 @@ describe('Host-Agent CLI contracts', () => {
     const link = body.match(/\]\(([^)]+prewriting\.md)\)/)?.[1];
     expect(path.resolve(SKILLS_DIR, name, link ?? '')).toBe(path.join(SKILLS_DIR, reference));
   });
-  it.each([...EXPECTED_SKILLS.map((s) => s + '/SKILL.md'), reference])(
+  it('novel-chief-editor preserves read-only holistic audit contract', async () => {
+    const raw = await fs.readFile(path.join(SKILLS_DIR, 'novel-chief-editor/SKILL.md'), 'utf8');
+    const { frontmatter, body } = parseMarkdownWithFrontmatter(raw);
+    expect(frontmatter.name).toBe('novel-chief-editor');
+    expect(String(frontmatter.description).trim().length).toBeGreaterThan(20);
+    expect(body).toMatch(/never modify/i);
+    expect(body).toContain('novel status --json');
+  });
+  it.each([...ALL_SKILLS.map((s) => s + '/SKILL.md'), reference, ...extraReferences])(
     'parses every invocation in %s',
     async (file) => {
       const raw = await fs.readFile(path.join(SKILLS_DIR, file), 'utf8');

@@ -726,7 +726,7 @@ function formatMutation(m) {
     return '<strong>' + esc(entityName(m.characterId)) + '</strong> 移交物件 <span class="badge badge-neutral">' + esc(entityName(m.itemId)) + '</span>';
   }
   if (m.type === 'character.location') {
-    return '<strong>' + esc(entityName(m.characterId)) + '</strong> 位于 <span class="badge badge-blue">' + esc(entityName(m.locationId)) + '</span>';
+    return '<strong>' + esc(entityName(m.characterId)) + '</strong> 位于 <span class="badge badge-blue">' + esc(entityName(m.location ?? m.locationId)) + '</span>';
   }
   if (m.type === 'epistemic.belief') {
     return '<strong>' + esc(entityName(m.holderId)) + '</strong> 对 <span class="mono">' + esc(m.propositionId) + '</span> ' + stanceBadge(m.stance);
@@ -1151,7 +1151,7 @@ function renderCastView() {
     const rows = activeBeliefs.map(b => \`
       <tr>
         <td><strong>\${esc(entityName(b.holderId))}</strong></td>
-        <td class="mono">\${esc(b.propositionId)}</td>
+        <td class="mono">\${esc(b.propositionId)}\${b.aboutHolderId ? ' · 关于 ' + esc(entityName(b.aboutHolderId)) : ''}</td>
         <td>\${stanceBadge(b.stance)}</td>
         <td>\${b.truthValue ? '<span class="badge badge-green">事实为真</span>' : '<span class="badge badge-neutral">事实为假</span>'}</td>
       </tr>

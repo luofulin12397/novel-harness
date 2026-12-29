@@ -1,24 +1,46 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { materializeWorkspaceContinuityState } from '../src/domain/continuity.js';
+import { getWorkspaceStatus } from '../src/domain/status.js';
+import type { ChapterOutline, CommittedSceneDelta, StateMutation } from '../src/schemas/index.js';
+import { parseMarkdownWithFrontmatter } from '../src/storage/markdown.js';
+import { writeEditorNotes } from '../src/studio/notes.js';
 import { countProseWords } from '../src/domain/lint.js';
 import { getBuiltinGenreProfile } from '../src/domain/profiles.js';
 import { buildStudioSnapshot } from '../src/studio/snapshot.js';
 import { startStudioServer } from '../src/studio/server.js';
 
 describe('novel studio', () => {
-  const sampleBook = path.resolve(process.cwd(), 'books/southbound-1991');
+  let sampleBook: string;
+  beforeEach(async () => {
+    sampleBook = await fs.mkdtemp(path.join(os.tmpdir(), 'novel-studio-'));
+    await fs.cp(path.resolve('examples/demo-book'), sampleBook, { recursive: true });
+    await fs.writeFile(path.join(sampleBook, 'cast.md'), '### Lin Shen\n');
+  });
+  afterEach(async () => {
+    await fs.rm(sampleBook, { recursive: true, force: true });
+  });
 
-  it('builds a complete snapshot with deltas, timeline, health, audit, and planned cast', async () => {
+  it('shows planning, audit and health data before the first scene is committed', async () => {
+    const plant = {
+      seq: 1, foreshadowId: 'fs-bell', op: 'plant', chapterId: 'ch-001',
+      storyTime: { era: 'era2', day: 1, slot: 1, orderKey: 'era2:d01:s01' },
+      origin: 'prose', description: 'Brass bell',
+    };
+    await fs.writeFile(path.join(sampleBook, '.novel/foreshadow/events.jsonl'), JSON.stringify(plant) + '\n');
     const snap = await buildStudioSnapshot(sampleBook);
-    expect(snap.book.title).toContain('九一南下');
+    expect(snap.book.title).toContain('The Brass Bell');
     expect(snap.chapters.length).toBeGreaterThanOrEqual(3);
-    expect(snap.chapters[0]?.deltas.length).toBeGreaterThan(0);
+    expect(snap.chapters[0]?.deltas).toEqual([]);
     expect(snap.stateTimeline.length).toBe(snap.chapters.length);
-    expect(snap.parts.length).toBe(8);
-    expect(snap.events.length).toBeGreaterThanOrEqual(6);
+    expect(snap.parts.length).toBe(1);
+    expect(snap.events.length).toBe(3);
     expect(snap.entities.length).toBeGreaterThanOrEqual(5);
-    expect(snap.plannedCast.length).toBeGreaterThanOrEqual(7);
-    expect(snap.foreshadows.length).toBeGreaterThanOrEqual(2);
+    expect(snap.plannedCast[0]?.entityId).toBe('char:lin');
+    expect(snap.foreshadows[0]?.events).toEqual([plant]);
+    expect(snap.stateTimeline.every(point => point.asOfStoryTime === '开局')).toBe(true);
     expect(snap.audit.length).toBeGreaterThan(0);
     expect(snap.health.dirty).toEqual([]);
     expect(snap.rules.axioms.chars).toBeLessThanOrEqual(snap.rules.axioms.limit);
@@ -26,8 +48,87 @@ describe('novel studio', () => {
 
     // Pin single source of truth: Studio word count matches canonical lint countProseWords
     const ch1 = snap.chapters[0];
-    expect(ch1?.wordCount).toBe(countProseWords(ch1?.prose ?? ''));
+    expect(ch1?.wordCount).toBe(countProseWords(parseMarkdownWithFrontmatter(ch1!.prose).body));
     expect(getBuiltinGenreProfile('mystery-mid').style.aiCliches).toContain('总而言之');
+  });
+
+  it('matches kernel state through a flashback and keeps notes separate from facts and gates', async () => {
+    const dir = path.join(sampleBook, '.novel/state/scenes');
+    await fs.mkdir(dir, { recursive: true });
+    const characterId = 'char:lin';
+    const propositionId = 'prop:bell';
+    const itemId = 'item:brass-bell';
+    const evidenceQuote = 'The bell';
+    const belief = { type: 'epistemic.belief', holderId: characterId, propositionId,
+      stance: 'suspects', truthValue: true, evidenceQuote } as const;
+    const mutations: StateMutation[][] = [
+      [
+        { type: 'character.location', characterId, location: 'loc:pier-nine', evidenceQuote },
+        { type: 'character.possession.add', characterId, itemId, evidenceQuote },
+        belief,
+        { ...belief, aboutHolderId: 'char:su' },
+      ],
+      [
+        { type: 'character.status', characterId: 'char:su', alive: false, evidenceQuote },
+        { type: 'character.possession.remove', characterId, itemId, evidenceQuote },
+      ],
+      [
+        { type: 'character.status', characterId: 'char:su', alive: true, evidenceQuote },
+        { type: 'character.location', characterId, location: 'loc:old-wharf', evidenceQuote },
+        { type: 'epistemic.reader_knows', propositionId, knows: true, evidenceQuote },
+      ],
+      [{ type: 'character.location', characterId, location: 'loc:ledger-vault', evidenceQuote }],
+    ];
+    const scenes: CommittedSceneDelta[] = [];
+    for (const [i, changes] of mutations.entries()) {
+      const chapterId = `ch-00${i + 1}`;
+      const raw = await fs.readFile(path.join(sampleBook, 'outline/chapters', chapterId + '.md'), 'utf8');
+      const scene = parseMarkdownWithFrontmatter<ChapterOutline>(raw).frontmatter.scenes[0]!;
+      const delta = {
+        chapterId, sceneId: scene.id, storyTime: scene.storyTime, mutations: changes,
+        committedAt: '2026-01-01T00:00:00Z', readSet: [],
+      };
+      scenes.push(delta);
+      await fs.writeFile(path.join(dir, scene.id + '.json'), JSON.stringify(delta));
+    }
+
+    const gateFile = path.join(sampleBook, '.novel/gates.json');
+    const ledger = JSON.parse(await fs.readFile(gateFile, 'utf8'));
+    ledger.gates['ch-001'] = {
+      targetId: 'ch-001', targetType: 'chapter', status: 'staged', updatedAt: scenes[0]!.committedAt,
+    };
+    await fs.writeFile(gateFile, JSON.stringify(ledger));
+    const before = await buildStudioSnapshot(sampleBook);
+    expect(before.chapters[0]?.gate?.status).toBe('staged');
+    const keys = ['era2:d01:s01', 'era2:d01:s02', 'era2:d01:s02', 'era2:d01:s03'];
+    expect(before.stateTimeline.map(p => p.asOfStoryTime)).toEqual(keys);
+    for (const [i, point] of before.stateTimeline.entries()) {
+      const state = await materializeWorkspaceContinuityState(sampleBook, {
+        asOfOrderKey: keys[i], excludeSceneIds: new Set(scenes.slice(i + 1).map(s => s.sceneId)),
+      });
+      expect(point.characters).toEqual(Object.fromEntries(Object.entries(state.characters)
+        .map(([id, c]) => [id, { alive: c.alive, location: c.location ?? null, possessions: c.possessions }])));
+      expect(point.beliefs).toEqual(state.epistemic.beliefs);
+      expect(point.readerKnows).toEqual(state.epistemic.readerKnows);
+    }
+    expect(before.stateTimeline[1]?.readerKnows).toEqual([]);
+    expect(before.stateTimeline[2]?.readerKnows).toEqual([propositionId]);
+    expect(before.stateTimeline[2]?.characters['char:su']?.alive).toBe(false);
+    expect(before.stateTimeline[2]?.characters[characterId]?.location).toBe('loc:pier-nine');
+
+    const gates = (await getWorkspaceStatus(sampleBook)).gates;
+    const facts = await materializeWorkspaceContinuityState(sampleBook);
+    await writeEditorNotes(sampleBook, [{
+      id: 'note-1', chapterId: 'ch-003', quote: '', note: '核实闪回', status: 'open',
+      createdAt: '2026-01-02T00:00:00Z',
+    }]);
+    const after = await buildStudioSnapshot(sampleBook);
+    expect(after.stats.openNoteCount).toBe(1);
+    expect(after.stateTimeline).toEqual(before.stateTimeline);
+    expect(after.chapters).toEqual(before.chapters);
+    expect(JSON.parse(await fs.readFile(gateFile, 'utf8'))).toEqual(ledger);
+    expect(await materializeWorkspaceContinuityState(sampleBook)).toEqual(facts);
+    expect((await getWorkspaceStatus(sampleBook)).gates).toEqual(gates);
   });
 
   it('serves HTML UI, JSON snapshot, export, and editor notes CRUD over HTTP', async () => {
@@ -52,13 +153,17 @@ describe('novel studio', () => {
       const txtRes = await fetch(`${running.url}/api/export?format=txt`);
       expect(txtRes.status).toBe(200);
       const txt = await txtRes.text();
-      expect(txt).toContain('403次绿皮车');
+      expect(txt).toContain('Fog Over Ash Wharf');
+      expect(txt).not.toContain('id: ch-001');
+      const md = await fetch(`${running.url}/api/export?format=md`);
+      expect(md.headers.get('content-type')).toContain('text/markdown');
+      expect(await md.text()).toContain('# The Brass Bell of Pier Nine');
 
       // Notes CRUD
       const createRes = await fetch(`${running.url}/api/notes`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ chapterId: 'ch-001', quote: '脚底板先冻醒了', note: '测试批注' }),
+        body: JSON.stringify({ chapterId: 'ch-001', quote: 'Cold tidewater', note: '测试批注' }),
       });
       expect(createRes.status).toBe(201);
       const created = (await createRes.json()) as { id: string; status: string };

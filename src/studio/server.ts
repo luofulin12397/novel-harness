@@ -2,13 +2,9 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import {
-  buildExportDocument,
-  buildStudioSnapshot,
-  readEditorNotes,
-  writeEditorNotes,
-  type StudioEditorNote,
-} from './snapshot.js';
+import { buildExportDocument } from './export.js';
+import { readEditorNotes, writeEditorNotes, type StudioEditorNote } from './notes.js';
+import { buildStudioSnapshot } from './snapshot.js';
 import { renderStudioHtml } from './ui.js';
 
 export interface StudioServerOptions {
