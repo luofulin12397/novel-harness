@@ -29,6 +29,9 @@ export function registerStatusCommand(program: Command, io: CliIo): void {
               ? ['Adopted current through ' + res.migration.adoption.throughOrderKey + ' — ' + res.migration.adoption.reason]
               : [...res.migration.conflicts, ...res.migration.budgetOverages.map(b => JSON.stringify(b)), res.migration.reconcile]),
           ] : []),
+          ...Object.entries(res.baselines ?? {}).map(([id, head]) =>
+            'Baseline ' + id + ' ' + head.hash + (head.cancelled ? ' cancelled ' + head.cancelled : ''),
+          ),
           'Gates:',
           ...gateEntries.map((g) => `  - [${g.targetType}] ${g.targetId}: ${g.status}`),
         ];

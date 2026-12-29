@@ -1,3 +1,4 @@
+import { chapterSnapshot } from './candidate.js';
 import { dependencies, receiptPath, block } from './candidate.js';
 import { atomicWriteJson, withWorkspaceLock } from '../storage/index.js';
 import { requireContinuation } from './migration.js';
@@ -26,7 +27,6 @@ import {
   assertSafeId,
   assertValidWorkspace,
   loadGenreProfile,
-  parseMarkdownWithFrontmatter,
   pathExists,
   readJsonFile,
   resolveWithinBookRoot,
@@ -813,9 +813,7 @@ export async function expandProseContext(
     );
   }
 
-  const rawProse = await fs.readFile(chapterAbsPath, 'utf8');
-  const parsedProse = parseMarkdownWithFrontmatter(rawProse, undefined, chapterRelPath);
-  const proseBody = parsedProse.body;
+  const { body: proseBody } = await chapterSnapshot(bookRoot, chapterId);
 
   const canon = await loadCanon(bookRoot);
   const mentioned = findMentionedCanonEntities(canon, proseBody);

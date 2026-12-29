@@ -1,3 +1,4 @@
+import { chapterSnapshot } from './candidate.js';
 import { requireContinuation } from './migration.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -14,7 +15,6 @@ import {
   assertSafeId,
   assertValidWorkspace,
   loadGenreProfile,
-  parseMarkdownWithFrontmatter,
   pathExists,
   resolveWithinBookRoot,
   sha256File,
@@ -130,9 +130,7 @@ export async function lintChapter(
       message: `Chapter prose file "${chapterRelPath}" does not exist`,
     });
   } else {
-    proseBody =
-      snapshot?.body ??
-      parseMarkdownWithFrontmatter(await fs.readFile(chapterAbsPath, 'utf8'), undefined, chapterRelPath).body;
+    proseBody = (snapshot ?? await chapterSnapshot(bookRoot, chapterId)).body;
     wordCount = countProseWords(proseBody);
 
     if (wordCount < minWords) {

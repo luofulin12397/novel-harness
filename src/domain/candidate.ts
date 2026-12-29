@@ -1,3 +1,4 @@
+import { chapterBytes } from './edit-permission.js';
 import fs from 'node:fs/promises';
 import { z } from 'zod';
 import { NovelError, EXIT_GATE_BLOCK } from '../errors.js';
@@ -60,26 +61,18 @@ export async function checkDependencies(root: string, id: string, config: BookCo
   return digest;
 }
 
-export async function chapterSnapshot(root: string, id: string) {
-  const file = paths.chaptersDir + '/' + id + '.md';
-  const abs = at(root, file);
-  if (!(await pathExists(abs))) block('CHAPTER_PROSE_NOT_FOUND', 'Missing chapter ' + file);
-  const bytes = await fs.readFile(abs);
-  const body = parseMarkdownWithFrontmatter(bytes.toString('utf8'), undefined, file).body;
-  return { file, body, contentHash: sha256String(bytes) };
+export async function chapterSnapshot(root: string, id: string, forSubmission = false) {
+  const source = await chapterBytes(root, id, forSubmission);
+  const body = parseMarkdownWithFrontmatter(source.bytes.toString('utf8'), undefined, source.file).body;
+  return { ...source, body, contentHash: sha256String(source.bytes) };
 }
-// A quality override cannot authorize an edit whose byte ranges have not been verified.
-export async function assertUnrestricted(root: string, id: string) {
-  const permission = at(root, '.novel/edit-permissions/' + id + '.json');
-  if (await pathExists(permission))
-    block('EDIT_PERMISSION_REQUIRED', 'Restricted edit needs byte-range verification');
-}
+
 export async function candidate(root: string, id: string, config: BookConfig, gate?: GateRecord) {
   const staging = at(root, paths.stagingDir + '/' + id + '.delta.json');
   if (!(await pathExists(staging))) block('STAGING_DELTA_NOT_FOUND', 'No staging delta for ' + id);
   if (!gate?.submission || gate.targetId !== id || gate.targetType !== 'chapter')
     block('REVIEW_REQUIRED', 'Stage a fresh version before review');
-  const snapshot = await chapterSnapshot(root, id);
+  const snapshot = await chapterSnapshot(root, id, true);
   if (gate.sourceHashes[snapshot.file] !== snapshot.contentHash)
     block('SOURCE_HASH_DRIFT', 'Chapter changed since staging');
   const bytes = await fs.readFile(staging);
@@ -88,7 +81,6 @@ export async function candidate(root: string, id: string, config: BookConfig, ga
   const delta = StateDeltaSchema.parse(JSON.parse(bytes.toString('utf8')));
   if (delta.chapterId !== id || delta.sourceHashes[snapshot.file] !== snapshot.contentHash)
     block('SOURCE_HASH_DRIFT', 'Chapter and staging hashes do not match');
-  await assertUnrestricted(root, id);
   const dependencyDigest = await checkDependencies(root, id, config, gate.submission.dependencyDigest);
   return { ...snapshot, delta, deltaHash, dependencyDigest, submissionId: gate.submission.id };
 }

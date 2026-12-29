@@ -1,6 +1,6 @@
 import { migration } from './migration.js';
 import path from 'node:path';
-import { ForeshadowEventSchema, GatesLedgerSchema, type GateRecord } from '../schemas/index.js';
+import { ForeshadowEventSchema, GatesLedgerSchema, type GateRecord, type GatesLedger } from '../schemas/index.js';
 import {
   assertValidWorkspace,
   loadGenreProfile,
@@ -29,6 +29,7 @@ export interface WorkspaceStatusResult {
   dirty: DirtyEntry[];
   stale: StaleEntry[];
   unscheduledForeshadow: UnscheduledForeshadowEntry[];
+  baselines?: GatesLedger['baselines'];
   gates: Record<string, GateRecord>;
 }
 
@@ -66,6 +67,7 @@ export async function getWorkspaceStatus(
     dirty,
     stale,
     unscheduledForeshadow,
+    baselines: gatesLedger.baselines,
     gates: effectiveGates,
   };
 }

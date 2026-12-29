@@ -1,3 +1,4 @@
+import { authorizeRevision } from './edit-helper.js';
 import { signOff } from './review-helper.js';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
@@ -693,6 +694,7 @@ describe('L1 Lint Gate (novel lint --chapter <id>)', () => {
       summary: 'Ch1 rewrite without glove',
       sourceHashes: {},
     });
+    await authorizeRevision(bookRoot, 'ch-001');
     await stageSubmit({ bookRoot, chapterId: 'ch-001', deltaFilePath: delta1RewritePath });
 
     const orphanRes = await lintChapter(bookRoot, { chapterId: 'ch-001' });

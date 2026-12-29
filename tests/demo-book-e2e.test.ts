@@ -1,3 +1,4 @@
+import { authorizeRevision } from './edit-helper.js';
 import { signOff } from './review-helper.js';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
@@ -584,6 +585,8 @@ describe('Demo Book End-to-End CLI Verification (examples/demo-book)', () => {
       ]);
       expect(blockedBuild.exitCode).toBe(4);
 
+      await fs.writeFile(ch2Path, originalCh2);
+      await authorizeRevision(bookDir, 'ch-002', editedCh2);
       // 5c. Re-stage & recommit ch-002 with the changed possession fact (Su Wan keeps item:silver-token)
       const revisedCh2Delta = {
         chapterId: 'ch-002',

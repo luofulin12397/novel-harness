@@ -1,4 +1,5 @@
-import { signOff } from './review-helper.js';
+import { authorizeRevision } from './edit-helper.js';
+import { invoke, signOff } from './review-helper.js';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -86,7 +87,13 @@ async function commitChapterDelta(
   delta: StateDelta,
 ): Promise<void> {
   await ensureTestWordBounds(bookRoot);
-  await writeChapter(bookRoot, chapterId, prose);
+  if ((await invoke(bookRoot, 'status')).data.gates[chapterId]?.committedDeltaHash) {
+    await authorizeRevision(bookRoot, chapterId, serializeMarkdownWithFrontmatter(
+      { id: chapterId, title: `Chapter ${chapterId}` }, prose,
+    ));
+  } else {
+    await writeChapter(bookRoot, chapterId, prose);
+  }
   const deltaPath = path.join(bookRoot, `${chapterId}.delta.input.json`);
   await fs.writeFile(deltaPath, `${JSON.stringify(delta, null, 2)}\n`, 'utf8');
   await stageSubmit({ bookRoot, chapterId, deltaFilePath: deltaPath });

@@ -1,3 +1,4 @@
+import { authorizeRevision } from './edit-helper.js';
 import { signOff, invoke } from './review-helper.js';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
@@ -350,6 +351,7 @@ describe('Impact Analysis, Hybrid-Edit Drift & Critic Escalation Gate (Ticket 07
     ).toBe(EXIT_OK);
 
     // Direct human edit to approved Chapter Markdown on disk.
+    const originalCh1 = await fs.readFile(ch1Path, 'utf8');
     await fs.appendFile(ch1Path, '\nHuman directly edited this approved chapter.\n', 'utf8');
 
     // novel status must report ch-001 as dirty and revoke approved status.
@@ -375,6 +377,8 @@ describe('Impact Analysis, Hybrid-Edit Drift & Critic Escalation Gate (Ticket 07
     const blockedErr = JSON.parse(buildBlockedIo.stdout()) as { error: { code: string } };
     expect(blockedErr.error.code).toBe('DIRTY_UPSTREAM_BLOCK');
 
+    await fs.writeFile(ch1Path, originalCh1);
+    await authorizeRevision(bookRoot, 'ch-001', originalCh1.trimEnd() + ' Human reviewed this chapter.\n');
     // Re-staging and re-committing ch-001 clears dirty and unblocks ch-002 context build.
     await stageSubmit({ bookRoot, chapterId: 'ch-001', deltaFilePath: delta1Path });
     await signOff(bookRoot, 'ch-001');
@@ -680,12 +684,10 @@ describe('Impact Analysis, Hybrid-Edit Drift & Critic Escalation Gate (Ticket 07
     }
 
     // Rewrite ch-001: keep location=loc:pier-nine UNCHANGED, remove item:bronze_bell and fs-001!
-    await writeMd(
-      bookRoot,
-      'chapters/ch-001.md',
+    await authorizeRevision(bookRoot, 'ch-001', serializeMarkdownWithFrontmatter(
       { id: 'ch-001', title: 'Chapter 1' },
       'Lin stepped onto Pier Nine. The crate was completely empty.\n',
-    );
+    ));
     const ch1DeltaV2 = path.join(bookRoot, 'delta-ch1-v2.json');
     await writeJson(ch1DeltaV2, {
       chapterId: 'ch-001',

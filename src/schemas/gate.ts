@@ -64,6 +64,11 @@ export type GateRecord = z.infer<typeof GateRecordSchema>;
 
 export const GatesLedgerSchema = z.object({
   schemaVersion: z.literal(1).default(1),
+  baselines: z.record(z.string(), z.object({
+    hash: z.string().regex(/^[a-f0-9]{64}$/),
+    permissionHash: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+    cancelled: z.string().uuid().optional(),
+  })).optional(),
   gates: z.record(z.string(), GateRecordSchema).default({}),
 });
 export type GatesLedger = z.infer<typeof GatesLedgerSchema>;

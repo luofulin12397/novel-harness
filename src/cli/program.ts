@@ -1,3 +1,4 @@
+import { registerEditPermission } from './commands/edit-permission.js';
 import { registerReviewCommand } from './commands/review.js';
 import { registerInkos } from './commands/inkos.js';
 import { Command } from 'commander';
@@ -41,6 +42,7 @@ export function createProgram(io: CliIo = defaultCliIo): Command {
   registerSearchCommand(program, io);
   registerStageCommand(program, io);
   registerReviewCommand(program, io);
+  registerEditPermission(program, io);
   registerForeshadowCommand(program, io);
   registerContextCommand(program, io);
   registerLintCommand(program, io);

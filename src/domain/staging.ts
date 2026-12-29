@@ -1,6 +1,7 @@
+import { CommitTransaction } from '../storage/transaction.js';
+import { publishChapter } from './edit-permission.js';
 import { randomUUID } from 'node:crypto';
 import {
-  assertUnrestricted,
   block,
   checkDependencies,
   chapterSnapshot,
@@ -31,7 +32,6 @@ import {
   assertValidWorkspace,
   atomicWriteFile,
   atomicWriteJson,
-  parseMarkdownWithFrontmatter,
   pathExists,
   readJsonFile,
   resolveWithinBookRoot,
@@ -147,7 +147,6 @@ export async function stageSubmit(options: StageSubmitOptions): Promise<StageSub
   await assertValidWorkspace(bookRoot);
   return withWorkspaceLock(bookRoot, async () => {
     const config = await assertValidWorkspace(bookRoot);
-    await assertUnrestricted(bookRoot, chapterId);
     const absDeltaInput = path.resolve(options.deltaFilePath);
     const parsedDelta = await readJsonFile(absDeltaInput, StateDeltaSchema);
 
@@ -175,7 +174,7 @@ export async function stageSubmit(options: StageSubmitOptions): Promise<StageSub
       );
     }
 
-    const snapshot = await chapterSnapshot(bookRoot, chapterId);
+    const snapshot = await chapterSnapshot(bookRoot, chapterId, true);
     const quoteErrors = verifyDeltaEvidenceQuotes(parsedDelta, snapshot.body, chapterRelPath);
     if (quoteErrors.length > 0) {
       throw new NovelError(
@@ -192,7 +191,8 @@ export async function stageSubmit(options: StageSubmitOptions): Promise<StageSub
       includeCanon: true,
     });
 
-    sourceHashes[chapterRelPath] = snapshot.contentHash;
+    sourceHashes[chapterRelPath] = snapshot.edit?.permission.baselineHash ?? snapshot.contentHash;
+    sourceHashes[snapshot.file] = snapshot.contentHash;
     const dependencyDigest = await checkDependencies(bookRoot, chapterId, config, options.dependencyDigest);
     const warnings: string[] = [];
     if (parsedDelta.summary.trim().length === 0) {
@@ -357,46 +357,6 @@ export async function stageDiscard(options: StageDiscardOptions): Promise<StageD
   };
 }
 
-interface FileBackup {
-  existed: boolean;
-  bytes?: Buffer;
-}
-
-class CommitTransaction {
-  private readonly backups = new Map<string, FileBackup>();
-
-  async snapshot(absPath: string): Promise<void> {
-    if (this.backups.has(absPath)) return;
-    try {
-      const bytes = await fs.readFile(absPath);
-      this.backups.set(absPath, { existed: true, bytes });
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
-        this.backups.set(absPath, { existed: false });
-        return;
-      }
-      throw err;
-    }
-  }
-
-  async rollback(): Promise<void> {
-    const entries = Array.from(this.backups.entries()).reverse();
-    for (const [absPath, backup] of entries) {
-      try {
-        if (backup.existed && backup.bytes !== undefined) {
-          await atomicWriteFile(absPath, backup.bytes);
-        } else {
-          await fs.unlink(absPath).catch((err: NodeJS.ErrnoException) => {
-            if (err.code !== 'ENOENT') throw err;
-          });
-        }
-      } catch {
-        // Best-effort restore for remaining files so one failure does not abort rollback.
-      }
-    }
-  }
-}
-
 export interface StageCommitOptions {
   bookRoot: string;
   chapterId: string;
@@ -406,6 +366,7 @@ export interface StageCommitOptions {
 
 export interface StageCommitResult {
   committed: true;
+  contentHash: string;
   chapterId: string;
   committedScenes: string[];
   committedDeltaHash: string;
@@ -702,6 +663,10 @@ export async function stageCommit(options: StageCommitOptions): Promise<StageCom
       const staleImpacted = staleConflicts.map((item) => item.chapterId);
 
       // Update `.novel/gates.json` (committed chapter + any impacted downstream stale chapters).
+      const publishedHash = await publishChapter(bookRoot, chapterId, snapshot, gatesLedger, tx);
+      const publishedHashes = { ...stagedDelta.sourceHashes };
+      delete publishedHashes[snapshot.file];
+      publishedHashes[path.posix.join(WORKSPACE_PATHS.chaptersDir, chapterId + '.md')] = publishedHash;
       const committedDeltaHash = snapshot.deltaHash;
       const nextStatus: GateStatus = 'approved';
       const updatedGate: GateRecord = {
@@ -710,7 +675,7 @@ export async function stageCommit(options: StageCommitOptions): Promise<StageCom
         status: nextStatus,
         approval: authorized ? existingGate?.approval : undefined,
         retryCount: 0,
-        sourceHashes: stagedDelta.sourceHashes,
+        sourceHashes: publishedHashes,
         committedDeltaHash,
         updatedAt: now,
       };
@@ -759,7 +724,9 @@ export async function stageCommit(options: StageCommitOptions): Promise<StageCom
             status: nextStatus,
             staleImpacted,
             ...(staleConflicts.length > 0 ? { staleConflicts } : {}),
-            sourceHashes: stagedDelta.sourceHashes,
+            sourceHashes: publishedHashes,
+            consumedPermission: snapshot.edit?.permission.permissionId,
+            baselineHash: snapshot.edit?.permission.baselineHash,
           },
         },
         AuditEntrySchema,
@@ -771,6 +738,7 @@ export async function stageCommit(options: StageCommitOptions): Promise<StageCom
 
       return {
         committed: true,
+        contentHash: publishedHash,
         chapterId,
         committedScenes: nextChapterScenes.map((s) => s.sceneId),
         committedDeltaHash,

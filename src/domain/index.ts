@@ -1,3 +1,4 @@
+export { editPermission, type EditOptions } from './edit-permission.js';
 export * from './profiles.js';
 export * from './workspace-init.js';
 export * from './status.js';
