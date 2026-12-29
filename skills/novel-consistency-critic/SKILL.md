@@ -23,6 +23,11 @@ novel search --entity "$ENTITY" --json
 
 Check aliases introduced in prose, pinned rules and each Scene's era. Restrict search evidence to facts available at that time. Check preconditions, injuries, location, item ownership, relationships, beliefs and reader knowledge. Trace each setup, advance and payoff. Flag an orphan or a future fact leaking into a flashback.
 
+Also audit three structural realism invariants on every draft (record `blocking` if violated):
+- **Epistemic boundary**: Every character acts only on what they can observe on-scene or learned through an established prior channel; flag any unexplained omniscience or "X-ray" knowledge of hidden items/facts.
+- **Object provenance**: Every leverage-bearing object has a traceable physical origin and custody chain rather than appearing out of thin air.
+- **Causal continuity**: Every turn follows from stated preconditions and visible costs rather than convenient coincidence.
+
 Read the submitted State Delta at stagingPath. Compare each mutation, Read-Set entry and Foreshadowing operation with its verbatim evidenceQuote. Check both directions. A quote may exist yet describe hearsay, and an injury in the text may be missing from the Delta. Preserve imported attribution and call out unsupported historical coverage. Check explicit event completion against the scene.
 
 ## Report

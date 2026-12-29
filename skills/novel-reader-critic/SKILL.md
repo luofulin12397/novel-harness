@@ -15,6 +15,11 @@ For localized edits, distinguish LF body lines from half-open UTF-8 byte offsets
 
 Mark the first line where you lost track of who knew what, when a flashback began or why a decision mattered. Test whether each turn earns its reaction and whether the closing hook follows from a visible cost. Compare dialogue rhythms across speakers. Separate a style preference from a comprehension failure. Explain the reader effect and the smallest useful change.
 
+Explicitly test three reader-credibility dimensions (record `blocking` when credibility breaks):
+- **Opponent rationality**: Do opponents and supporting characters behave like alert, self-interested people, or did someone suddenly lose intelligence to make a joke or plot turn work?
+- **Earned cognitive & emotional pacing**: Do major realizations (e.g., awakening, betrayal, shifting trust) take realistic physical and mental beats to land rather than snapping instantly into cliché banter?
+- **Scene density & anti-filler**: Does every scene materially shift leverage, information, or relationships instead of ticking off routine motions?
+
 ## Evidence and handoff
 
 Record only actual findings on the current body. Use an exact unique quotation or 1-based inclusive lines after LF normalization.

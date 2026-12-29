@@ -13,6 +13,15 @@ In the default 3-step loop you own step 2 between context build and the combined
 
 Use the supplied result of `novel context build --chapter ch-006 --json`. Preserve dependencyDigest for the Archivist. Read pinned Axioms, Style Guide, genre limits, POV, scene order, hook and only the listed eventIds. For flashbacks use the scene's Story Time. Do not borrow future Part plans, turn reported speech into fact or assume a planned payoff has occurred. Ask for a scoped lookup if a necessary fact is missing.
 
+## Narrative craft principles
+
+Apply these positive construction principles in every scene so realism and tension come from structure rather than ad-hoc prohibitions:
+
+- **Rational agents with independent leverage**: Every character entering a scene (allies, bystanders, opponents) acts from their own interests, vigilance, and constraints. Resolve friction through leverage, trade-offs, information asymmetry, or social face—never by making an opponent suddenly obtuse.
+- **Earned perception and cognitive shifts**: Any major realization, emotional turn, or anomaly (including rebirth or discovering a secret) must land through concrete sensory cues and incremental verification rather than instant omniscient acceptance.
+- **Physical provenance for plot objects**: Any item that alters leverage or plot direction must have an observable chain of custody (who handed it over, how it arrived, where it physically sits) before it pays off.
+- **Humor from contrast, not slapstick**: Generate wit from the gap between high-stakes situations and grounded inner voice, sharp verbal sparring between smart people, and authentic period texture.
+
 ## Write and return
 
 For a new chapter write UTF-8 Markdown to chapters/ch-006.md. Keep any frontmatter separate from the body. Make state changes visible in the prose so an Archivist can cite them. Return the path, chapter ID and digest. The next pass uses `novel context expand-prose --chapter ch-006 --json` on the actual text.
