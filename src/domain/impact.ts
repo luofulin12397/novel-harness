@@ -1,3 +1,4 @@
+import { inspectPrewrite, type PrewriteStatus } from './prewrite-state.js';
 import type { Review } from './review.js';
 import { baselineDrift, migration, reportFile, baselineFile } from './migration.js';
 import path from 'node:path';
@@ -59,6 +60,7 @@ export interface GateDriftInspectionResult {
   dirty: DirtyEntry[];
   stale: StaleEntry[];
   effectiveGates: Record<string, GateRecord>;
+  prewrite?: PrewriteStatus;
 }
 
 /**
@@ -95,27 +97,7 @@ export async function computeTrackedSourceHashes(
   return hashes;
 }
 
-/**
- * Returns true if any tracked source file on a GateRecord is missing or has a SHA-256 hash mismatch.
- */
-export async function isGateRecordDrifted(
-  bookRootInput: string,
-  record: GateRecord,
-  snapshot?: { file: string; contentHash: string },
-): Promise<boolean> {
-  const bookRoot = path.resolve(bookRootInput);
-  for (const [relFile, expectedHash] of Object.entries(record.sourceHashes)) {
-    const absFile = resolveWithinBookRoot(bookRoot, relFile);
-    if (!(await pathExists(absFile))) {
-      return true;
-    }
-    const actualHash = snapshot?.file === relFile ? snapshot.contentHash : await sha256File(absFile);
-    if (actualHash !== expectedHash) {
-      return true;
-    }
-  }
-  return false;
-}
+export { isGateRecordDrifted } from './gate-sources.js';
 
 /**
  * Inspects all GateRecords in `.novel/gates.json` for direct human Markdown edits (hash drift)
@@ -134,6 +116,8 @@ export async function inspectGateDrift(
   const effectiveGates: Record<string, GateRecord> = {};
 
   for (const [gateKey, record] of Object.entries(gatesLedger.gates)) {
+    // Prewriting derives transitive staleness in dependency order, not per-file dirty flags.
+    if (record.targetType === 'prewrite') continue;
     let hashMismatchDetected = false;
 
     for (const [relFile, expectedHash] of Object.entries(record.sourceHashes)) {
@@ -189,7 +173,15 @@ export async function inspectGateDrift(
     };
   }
 
+  const view = await inspectPrewrite(bookRoot, gatesLedger);
+  if (view) {
+    for (const gate of Object.values(view.gates)) {
+      effectiveGates[gate.targetId] = gate;
+      if (gate.status === 'stale') stale.push({ targetId: gate.targetId, targetType: 'prewrite' });
+    }
+  }
   return {
+    prewrite: view && { ready: view.ready, activePartId: view.activePartId, boundary: view.boundary },
     dirty,
     stale,
     effectiveGates,

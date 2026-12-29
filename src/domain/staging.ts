@@ -1,3 +1,4 @@
+import { validateEvents, recordPublication } from './prewrite-state.js';
 import { CommitTransaction } from '../storage/transaction.js';
 import { publishChapter } from './edit-permission.js';
 import { randomUUID } from 'node:crypto';
@@ -193,7 +194,8 @@ export async function stageSubmit(options: StageSubmitOptions): Promise<StageSub
 
     sourceHashes[chapterRelPath] = snapshot.edit?.permission.baselineHash ?? snapshot.contentHash;
     sourceHashes[snapshot.file] = snapshot.contentHash;
-    const dependencyDigest = await checkDependencies(bookRoot, chapterId, config, options.dependencyDigest);
+    const { dependencyDigest, scope } = await checkDependencies(bookRoot, chapterId, config, options.dependencyDigest);
+    validateEvents(scope, parsedDelta);
     const warnings: string[] = [];
     if (parsedDelta.summary.trim().length === 0) {
       warnings.push('StateDelta summary is empty');
@@ -216,7 +218,7 @@ export async function stageSubmit(options: StageSubmitOptions): Promise<StageSub
     const gatesLedger = await readJsonFile(gatesPath, GatesLedgerSchema);
     const existing = gatesLedger.gates[chapterId];
 
-    if (existing && existing.targetType !== 'chapter')
+    if (chapterId.startsWith('prewrite:') || (existing && existing.targetType !== 'chapter'))
       block('GATE_TARGET_CONFLICT', 'Chapter ID already belongs to another gate');
     await atomicWriteFile(stagingAbsPath, serialized);
     const updatedGate: GateRecord = {
@@ -413,6 +415,7 @@ export async function stageCommit(options: StageCommitOptions): Promise<StageCom
 
     const snapshot = await candidate(bookRoot, chapterId, bookConfig, existingGate);
     const stagedDelta = snapshot.delta;
+    validateEvents(snapshot.scope, stagedDelta);
     // Enforce deterministic L1 Lint Gate before any ledger writes or L2 Critic commit.
     const lintResult = await lintChapter(
       bookRoot,
@@ -663,6 +666,7 @@ export async function stageCommit(options: StageCommitOptions): Promise<StageCom
       const staleImpacted = staleConflicts.map((item) => item.chapterId);
 
       // Update `.novel/gates.json` (committed chapter + any impacted downstream stale chapters).
+      recordPublication(gatesLedger, snapshot.scope, stagedDelta);
       const publishedHash = await publishChapter(bookRoot, chapterId, snapshot, gatesLedger, tx);
       const publishedHashes = { ...stagedDelta.sourceHashes };
       delete publishedHashes[snapshot.file];

@@ -1,3 +1,4 @@
+import { draftScope } from './prewrite-state.js';
 import { chapterBytes } from './edit-permission.js';
 import fs from 'node:fs/promises';
 import { z } from 'zod';
@@ -23,7 +24,12 @@ export function receiptPath(root: string, id: string) {
   return at(root, '.novel/context/' + id + '.json');
 }
 
-export async function dependencies(root: string, config: BookConfig) {
+export async function dependencies(root: string, config: BookConfig, id: string) {
+  const scope = await draftScope(root, id);
+  // Approved plans already bind their Part and Event files. A future wave can expand independently.
+  const outline = scope
+    ? [paths.bookOutline, ...(await listMarkdownFiles(root, paths.chaptersOutlineDir))]
+    : await listMarkdownFiles(root, 'outline');
   const files = [
     paths.bookConfig,
     config.profile,
@@ -34,7 +40,7 @@ export async function dependencies(root: string, config: BookConfig) {
     baselineFile,
     reportFile,
     ...(await listMarkdownFiles(root, 'canon')),
-    ...(await listMarkdownFiles(root, 'outline')),
+    ...outline,
   ];
   const scenes = at(root, paths.scenesStateDir);
   for (const file of (await pathExists(scenes)) ? await fs.readdir(scenes) : []) {
@@ -45,12 +51,14 @@ export async function dependencies(root: string, config: BookConfig) {
     const file = at(root, rel);
     entries.push([rel, (await pathExists(file)) ? await sha256File(file) : null]);
   }
-  return sha256String(JSON.stringify(entries));
+  if (scope) entries.push(['prewrite', scope.version]);
+  return { dependencyDigest: sha256String(JSON.stringify(entries)), scope };
 }
 
 export async function checkDependencies(root: string, id: string, config: BookConfig, expected?: string) {
   const receipt = receiptPath(root, id);
-  const digest = await dependencies(root, config);
+  const result = await dependencies(root, config, id);
+  const digest = result.dependencyDigest;
   if (
     (expected !== undefined && expected !== digest) ||
     ((await pathExists(receipt)) &&
@@ -58,7 +66,7 @@ export async function checkDependencies(root: string, id: string, config: BookCo
   ) {
     block('CONTEXT_DRIFT', 'Context dependencies changed. Rebuild the pack and stage again.');
   }
-  return digest;
+  return result;
 }
 
 export async function chapterSnapshot(root: string, id: string, forSubmission = false) {
@@ -81,7 +89,12 @@ export async function candidate(root: string, id: string, config: BookConfig, ga
   const delta = StateDeltaSchema.parse(JSON.parse(bytes.toString('utf8')));
   if (delta.chapterId !== id || delta.sourceHashes[snapshot.file] !== snapshot.contentHash)
     block('SOURCE_HASH_DRIFT', 'Chapter and staging hashes do not match');
-  const dependencyDigest = await checkDependencies(root, id, config, gate.submission.dependencyDigest);
-  return { ...snapshot, delta, deltaHash, dependencyDigest, submissionId: gate.submission.id };
+  const { dependencyDigest, scope } = await checkDependencies(
+    root,
+    id,
+    config,
+    gate.submission.dependencyDigest,
+  );
+  return { ...snapshot, scope, delta, deltaHash, dependencyDigest, submissionId: gate.submission.id };
 }
 export type Candidate = Awaited<ReturnType<typeof candidate>>;

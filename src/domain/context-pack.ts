@@ -1,3 +1,4 @@
+import type { PrewriteStatus } from './prewrite-state.js';
 import { chapterSnapshot } from './candidate.js';
 import { dependencies, receiptPath, block } from './candidate.js';
 import { atomicWriteJson, withWorkspaceLock } from '../storage/index.js';
@@ -164,6 +165,7 @@ export interface ContextPackChapterSummary {
 }
 
 export interface ContextPack {
+  boundary?: PrewriteStatus['boundary'];
   genreProfile: ContextPackGenreProfile;
   styleGuide?: string;
   pinnedAxioms: ContextPackAxiom[];
@@ -481,7 +483,7 @@ export async function buildContextPack(
 
   const bookConfig = await assertValidWorkspace(bookRoot);
   await requireContinuation(bookRoot, chapterId);
-  const dependencyDigest = await dependencies(bookRoot, bookConfig);
+  const { dependencyDigest, scope } = await dependencies(bookRoot, bookConfig, chapterId);
   const genreProfile = await loadGenreProfile(bookRoot, bookConfig.profile);
   const tokenBudget = options.budget ?? bookConfig.contextBudget.defaultTokens;
 
@@ -683,6 +685,7 @@ export async function buildContextPack(
     .filter((entry) => entry.summary.trim().length > 0);
 
   const pack: ContextPack = {
+    ...(scope?.boundary ? { boundary: scope.boundary } : {}),
     genreProfile: {
       name: genreProfile.name,
       displayName: genreProfile.displayName,
@@ -727,7 +730,7 @@ export async function buildContextPack(
   );
 
   await withWorkspaceLock(bookRoot, async () => {
-    if ((await dependencies(bookRoot, bookConfig)) !== dependencyDigest)
+    if ((await dependencies(bookRoot, bookConfig, chapterId)).dependencyDigest !== dependencyDigest)
       block('CONTEXT_DRIFT', 'Context changed while building');
     await atomicWriteJson(receiptPath(bookRoot, chapterId), { dependencyDigest });
   });

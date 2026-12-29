@@ -32,6 +32,7 @@ export function registerStatusCommand(program: Command, io: CliIo): void {
           ...Object.entries(res.baselines ?? {}).map(([id, head]) =>
             'Baseline ' + id + ' ' + head.hash + (head.cancelled ? ' cancelled ' + head.cancelled : ''),
           ),
+          ...(res.prewrite ? ['Prewrite ' + JSON.stringify(res.prewrite)] : []),
           'Gates:',
           ...gateEntries.map((g) => `  - [${g.targetType}] ${g.targetId}: ${g.status}`),
         ];

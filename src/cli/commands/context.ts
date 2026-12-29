@@ -69,6 +69,7 @@ export function registerContextCommand(program: Command, io: CliIo): void {
           'Dependency digest: ' + res.dependencyDigest,
           `Tokens: ${res.tokenEstimate} / ${res.tokenBudget}`,
           `Pinned Axioms: ${res.pack.pinnedAxioms.length} | Canon Cards: ${res.pack.canonCards.length} | Active Foreshadowing: ${res.pack.activeForeshadowing.length} | Recent Summaries: ${res.pack.summaries.recentChapters.length}`,
+          ...(res.pack.boundary ? ['Part boundary ' + JSON.stringify(res.pack.boundary)] : []),
           trimmedLine,
         ].join('\n');
       });

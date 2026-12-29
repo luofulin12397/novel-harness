@@ -51,6 +51,7 @@ export interface GateTransitionResult {
 }
 
 const LEGAL_APPROVE_SOURCES: Record<GateTargetType, ReadonlySet<GateStatus>> = {
+  prewrite: new Set<GateStatus>(),
   book: new Set<GateStatus>(['draft', 'lint_passed', 'critic_passed', 'escalated']),
   part: new Set<GateStatus>(['draft', 'lint_passed', 'critic_passed', 'escalated']),
   event: new Set<GateStatus>(['draft', 'lint_passed', 'critic_passed', 'escalated']),
@@ -127,6 +128,7 @@ async function discoverGateTarget(
   targetId: string,
   existingRecord?: GateRecord,
 ): Promise<DiscoveredTarget | undefined> {
+  if (targetId.startsWith('prewrite:')) block('PREWRITE_GATE', 'Use prewrite approve for these targets');
   // 1. Check Book outline
   const bookOutlineAbs = resolveWithinBookRoot(bookRoot, WORKSPACE_PATHS.bookOutline);
   if (await pathExists(bookOutlineAbs)) {

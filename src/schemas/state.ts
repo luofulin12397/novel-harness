@@ -151,6 +151,7 @@ export const CommittedSceneDeltaSchema = SceneDeltaSchema.extend({
 export type CommittedSceneDelta = z.infer<typeof CommittedSceneDeltaSchema>;
 
 export const StateDeltaSchema = z.object({
+  completedEventIds: z.array(z.string().min(1)).optional(),
   chapterId: z.string().min(1),
   sceneDeltas: z.array(SceneDeltaSchema).min(1),
   foreshadowOps: z.array(StagedForeshadowOpSchema).default([]),

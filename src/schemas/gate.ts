@@ -12,7 +12,7 @@ export const GateStatusSchema = z.enum([
 ]);
 export type GateStatus = z.infer<typeof GateStatusSchema>;
 
-export const GateTargetTypeSchema = z.enum(['book', 'part', 'event', 'chapter']);
+export const GateTargetTypeSchema = z.enum(['book', 'part', 'event', 'chapter', 'prewrite']);
 export type GateTargetType = z.infer<typeof GateTargetTypeSchema>;
 
 export const StaleConflictReasonSchema = z.object({
@@ -41,6 +41,19 @@ export const GateRecordSchema = z.object({
   status: GateStatusSchema,
   retryCount: z.number().int().nonnegative().default(0),
   sourceHashes: z.record(z.string(), z.string()).default({}),
+  prewrite: z.object({
+    version: z.string(),
+    upstream: z.string().optional(),
+    dependencyDigest: z.string().optional(),
+    structureHash: z.string().optional(),
+    handoffHash: z.string().optional(),
+    partId: z.string().optional(),
+    events: z.array(z.string()).optional(),
+    verdict: z.enum(['pass', 'revise']),
+    actor: z.string().optional(),
+    reason: z.string().optional(),
+    approvedAt: z.string().optional(),
+  }).optional(),
   submission: z.object({ id: z.string(), deltaHash: z.string(), dependencyDigest: z.string() }).optional(),
   failedReviews: z.array(z.string()).optional(),
   approval: z
@@ -64,6 +77,17 @@ export type GateRecord = z.infer<typeof GateRecordSchema>;
 
 export const GatesLedgerSchema = z.object({
   schemaVersion: z.literal(1).default(1),
+  prewrite: z.object({
+    activePartId: z.string().optional(),
+    parts: z.array(z.object({
+      id: z.string(), minChapters: z.number(), maxChapters: z.number(),
+    })).default([]),
+    chapters: z.record(z.string(), z.object({
+      partId: z.string(),
+      completedEventIds: z.array(z.string()),
+      summaryHash: z.string().optional(),
+    })).default({}),
+  }).optional(),
   baselines: z.record(z.string(), z.object({
     hash: z.string().regex(/^[a-f0-9]{64}$/),
     permissionHash: z.string().regex(/^[a-f0-9]{64}$/).optional(),

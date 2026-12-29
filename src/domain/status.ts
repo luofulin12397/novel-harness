@@ -1,3 +1,4 @@
+import type { PrewriteStatus } from './prewrite-state.js';
 import { migration } from './migration.js';
 import path from 'node:path';
 import { ForeshadowEventSchema, GatesLedgerSchema, type GateRecord, type GatesLedger } from '../schemas/index.js';
@@ -29,6 +30,7 @@ export interface WorkspaceStatusResult {
   dirty: DirtyEntry[];
   stale: StaleEntry[];
   unscheduledForeshadow: UnscheduledForeshadowEntry[];
+  prewrite?: PrewriteStatus;
   baselines?: GatesLedger['baselines'];
   gates: Record<string, GateRecord>;
 }
@@ -47,7 +49,7 @@ export async function getWorkspaceStatus(
   const foreshadowPath = resolveWithinBookRoot(bookRoot, WORKSPACE_PATHS.foreshadowEvents);
   const foreshadowEvents = await readJsonl(foreshadowPath, ForeshadowEventSchema);
 
-  const { dirty, stale, effectiveGates } = await inspectGateDrift(bookRoot, gatesLedger, snapshot);
+  const { dirty, stale, effectiveGates, prewrite } = await inspectGateDrift(bookRoot, gatesLedger, snapshot);
 
   const replayedThreads = replayForeshadowing(foreshadowEvents, { strict: false });
   const unscheduledForeshadow: UnscheduledForeshadowEntry[] = replayedThreads
@@ -68,6 +70,7 @@ export async function getWorkspaceStatus(
     stale,
     unscheduledForeshadow,
     baselines: gatesLedger.baselines,
+    prewrite,
     gates: effectiveGates,
   };
 }
