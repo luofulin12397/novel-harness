@@ -4,6 +4,9 @@ Assign roles to distinct models when the Host Agent supports per-subagent model 
 
 | Role | Default Model | Rationale |
 | :--- | :--- | :--- |
+| **L0 material researcher** | `flash` or `Gemini Helium (Low)` | Gather concrete local details for the setting card. |
+| **L1 sandbox actors** | `Gemini Neon (Medium)` or `Gemini Helium (Medium)` | Use a separate context per character to protect private motives. |
+| **L2–L3 red team** | A different model family from the Planner, e.g. Codex / GPT for a Gemini plan | Challenge the arc and Part map independently. Disclose any fallback to the Planner's family. |
 | **Drafter** (normal chapters) | `Gemini Helium (Medium)` | Consistent Chinese web-fiction voice and low quota cost. Keep one prose voice across consecutive chapters. |
 | **Drafter** (Part climaxes) | `Gemini Neon (Medium)` | Higher nuance for major turning points. |
 | **Brainstorm: Street-Wit Advisor** | `Gemini Neon (Medium)` | Character tension, grounded humor, grassroots reversals. |

@@ -5,7 +5,7 @@ description: Plan a book, its Canon, rolling Part budgets, Event chains and chap
 
 # Plan the next approved slice
 
-The subscription Host Agent creates planning artifacts. The zero-LLM CLI validates their structure and binds approvals to versions. Never edit `.novel/` directly or grant yourself approval. Follow [L0–L4 prewriting](../novel-orchestrator/references/prewriting.md) before opening a new book for drafting.
+The subscription Host Agent creates planning artifacts. The zero-LLM CLI validates their structure and binds approvals to versions. Never edit `.novel/` directly or grant yourself approval. For a new Book or Part, follow the [L0–L4 prewriting workshop](../novel-orchestrator/references/prewriting.md). Carry fixed constraints into chapter plans and leave scene choices open. Revisit dependent future beats when the prose changes a premise.
 
 The default 3-step loop builds context, drafts and combines staging with evidence review and commit. Critic/Archivist independence is reduced. Strict 4-step mode splits extraction from isolated Critic review. Give the Drafter a current chapter slice and keep private plans out of the reader pass.
 
