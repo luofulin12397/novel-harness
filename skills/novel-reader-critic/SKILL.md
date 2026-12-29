@@ -22,6 +22,7 @@ Explicitly test three reader-credibility dimensions (record `blocking` when cred
 - **Dialogue blind test (voice distinctiveness)**: Cover speaker tags and read key exchanges—if two major characters could swap lines without sounding off, flag it (`blocking` if voices collapse across a scene).
 - **Cross-chapter repetition & AI cadence**: Flag recycled physical tics or staging from recent chapters, mechanically uniform paragraph lengths, binary thesis clichés, or moralizing/summary chapter endings that deflate the closing hook.
 - **Emotional cadence**: Flag multi-chapter stretches that stall in unbroken pressure or flat exposition without an earned reversal or payoff.
+- **Protagonist core consistency & anti-rescue fatigue**: Test major decisions against the protagonist's founding wound and core rules (e.g., someone scarred by bad partnerships must inspect liability before signing). Flag repeated rescue formulas (authority figures knocking on cue), scenes that recap the prior chapter's instructions verbatim, bystanders praising the protagonist on cue, or omniscient teaser endings ("little did he know...") instead of an immediate next-chapter hook.
 
 ## Evidence and handoff
 

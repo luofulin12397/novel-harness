@@ -35,6 +35,7 @@ The default 3-step loop builds context, drafts and combines staging with evidenc
   - Required frontmatter: `id`, `type: chapter`, `title`, `eventIds: [...]` (supports M:N mapping across Events and Chapters), `pov`, `hook`, `scenes: [...]`
   - Each item in `scenes[]` requires: `id`, `storyTime: { era, day, slot, orderKey }`, `location`, `pov`; optional `title`, `eventId`, `summary`, `entities: [...]`.
   - **Emotional curve & payoff cadence**: Note each chapter's emotional beat (`pressure / buildup / release / hook`) in the outline body so every 3–5 chapters lands a tangible reversal, leverage shift, or earned payoff instead of unbroken pressure or flat deferral.
+  - **Deal mechanics & anti-formula pacing**: For any business, contract, or leverage scene, answer five ledger questions in the outline (who holds the goods, who has signing authority, who fronts the cash, who can walk away, and who eats the loss on refusal). Never resolve more than two consecutive crises with the same rescue mechanism (such as higher authority arriving at the door); rotate to trade-offs, self-inflicted opponent fractures, or costly concessions. Vary chapter title patterns and close on a concrete next-chapter problem rather than omniscient foreshadowing teasers.
 
 ### 2. Canon (`canon/`)
 

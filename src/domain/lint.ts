@@ -184,6 +184,16 @@ export async function lintChapter(
         });
       }
     }
+
+    const backtickMatches = proseBody.match(/`[^`\r\n]+`/g);
+    if (backtickMatches && backtickMatches.length > 0) {
+      warnings.push({
+        code: 'PROSE_CODE_BACKTICKS',
+        path: chapterRelPath,
+        message: `Inline Markdown code backticks (${backtickMatches.slice(0, 3).join(', ')}) found ${backtickMatches.length} time(s) in prose`,
+        details: { count: backtickMatches.length, samples: backtickMatches.slice(0, 5) },
+      });
+    }
   }
 
   // --- 3. Staging State Delta schema & verbatim evidenceQuote presence ---
