@@ -267,10 +267,32 @@ article{padding:32px 23px 45px}
 .pill{display:inline-flex;align-items:center;padding:2px 8px;border-radius:99px;font-size:11px;font-weight:600;flex:none}
 .pill.ok{background:var(--wash);color:var(--ok)}
 .pill.warn{background:var(--wash);color:var(--gold)}
+.pill.danger{background:#c15c4724;color:#c15c47}
+.dark .pill.danger{color:#fea387}
 .pill.muted{background:var(--side);color:var(--soft);border:1px solid var(--line)}
 .emptyCard{text-align:center;padding:44px 24px;display:grid;justify-items:center;gap:12px}
 .emptyCard h2{font-size:20px;margin:0}
 .emptyCard p{margin:0;max-width:460px;color:var(--soft)}
+
+/* Story / Canon / Review Views */
+.sectionTitle{margin:0;font-size:15px;font-weight:600}
+.pillTabs,.filterRow,.inlineActions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.pillTab{padding:6px 12px;border:1px solid var(--line);border-radius:99px;background:var(--bar);color:var(--soft);font-size:12px}
+.pillTab.active{border-color:var(--accent);background:var(--wash);color:var(--accent);font-weight:600}
+.subCard{padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:var(--side);display:grid;gap:6px}
+.partBlock{padding:14px 16px;border:1px solid var(--line);border-radius:10px;background:var(--paper);display:grid;gap:10px}
+.stackList{display:grid;gap:10px}
+.canonGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.canonSearch{min-width:240px}
+.foldBlock summary{background:var(--side);color:var(--ink);padding:8px 12px;border-radius:8px;justify-content:start}
+.textPre{white-space:pre-wrap;overflow-wrap:anywhere;margin:10px 0 0;padding:12px;border-radius:8px;background:var(--side);font:13px/1.7 var(--serif);max-height:360px;overflow:auto}
+.quoteBox{margin:4px 0;padding:6px 12px;border-left:2px solid var(--gold);font:italic 14px/1.6 var(--serif);color:var(--ink);white-space:pre-wrap}
+.plainList{margin:4px 0 0;padding-left:18px;display:grid;gap:4px;font-size:13px;color:var(--ink)}
+.auditRow{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;padding:6px 0;border-bottom:1px solid var(--line);font-size:12px}
+.auditRow code{font-family:ui-monospace,monospace;color:var(--accent);background:var(--wash);padding:1px 6px;border-radius:4px}
+.warnBorder{border-color:var(--gold)}
+.inlineField{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--soft)}
+.inlineField select{height:32px;padding:0 10px;border:1px solid var(--line);border-radius:7px;background:var(--bar);color:var(--ink)}
 @media(max-width:860px){
   .ovColumns{grid-template-columns:minmax(0,1fr)}
   .healthPills{grid-template-columns:minmax(0,1fr)}

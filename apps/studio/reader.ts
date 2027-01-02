@@ -11,6 +11,7 @@ export type ReaderTab = 'outline' | 'notes' | 'tasks';
 export interface ReadViewController {
   updateSnapshot(next: StudioSnapshot | undefined, opts?: { emptyShelf?: boolean; isSse?: boolean }): void;
   selectById(chapterId?: string, nextTab?: ReaderTab): void;
+  openReviewFor(chapterId: string): void;
   resetBookState(): void;
   exitFocusIfActive(): void;
   getSelectedChapterId(): string | undefined;
@@ -313,6 +314,14 @@ export function createReadView(callbacks: {
         ? snapshot.chapters.find((c) => c.id === chapterId)
         : (current ?? snapshot.chapters[0]);
       select(target ?? snapshot.chapters[0], false);
+    },
+
+    openReviewFor(chapterId) {
+      if (!snapshot) return;
+      const target = snapshot.chapters.find((c) => c.id === chapterId);
+      if (!target) return;
+      select(target, false);
+      openReview(target, snapshot.workspaceId);
     },
 
     resetBookState() {

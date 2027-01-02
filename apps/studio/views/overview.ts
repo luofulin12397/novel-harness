@@ -17,6 +17,7 @@ export interface OverviewActions {
 }
 
 export function isChapterCommitted(chapter: StudioChapter): boolean {
+  if (typeof chapter.committed === 'boolean') return chapter.committed;
   const gate = chapter.gate as { committedDeltaHash?: unknown } | null;
   return Boolean(gate && typeof gate.committedDeltaHash === 'string' && gate.committedDeltaHash.length > 0);
 }

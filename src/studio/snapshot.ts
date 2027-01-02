@@ -4,9 +4,11 @@ import {
   materializeWorkspaceContinuityState,
 } from '../domain/continuity.js';
 import path from 'node:path';
+import { revisionStatus } from '../domain/edit-permission.js';
 import { measurePinnedBudget } from '../domain/pinned-budget.js';
+import { reviewEvidence } from '../domain/review.js';
 import { getWorkspaceStatus } from '../domain/status.js';
-import { ContextBudgetConfigSchema } from '../schemas/index.js';
+import { ContextBudgetConfigSchema, type GateRecord } from '../schemas/index.js';
 import { parseMarkdownWithFrontmatter } from '../storage/markdown.js';
 import { sha256String } from '../storage/hash.js';
 import { resolveWithinBookRoot } from '../storage/path-guard.js';
@@ -20,6 +22,24 @@ export { readEditorNotes, writeEditorNotes, type StudioEditorNote } from './note
 export type StudioMutation = StateMutation;
 export type StudioSceneDelta = CommittedSceneDelta;
 
+export interface StudioChapterReviewSummary {
+  activeBlockingCount: number;
+  activeWarningCount: number;
+  activeInfoCount: number;
+  staleBlockerCount: number;
+  missingRoles: Array<'reader' | 'consistency'>;
+  candidateUnverified: boolean;
+  hasActiveCandidate: boolean;
+  findings: Array<{
+    id: string;
+    dimension: 'consistency' | 'reader' | 'delta';
+    severity: 'blocking' | 'warning' | 'info';
+    message: string;
+    startLine: number;
+    endLine: number;
+  }>;
+}
+
 export interface StudioChapter {
   id: string;
   title: string;
@@ -28,6 +48,7 @@ export interface StudioChapter {
   prose: string;
   baselineHash: string;
   canAuthorize: boolean;
+  committed: boolean;
   summary: string | null;
   outline: {
     frontmatter: Record<string, unknown>;
@@ -35,6 +56,7 @@ export interface StudioChapter {
   } | null;
   gate: Record<string, unknown> | null;
   review: Record<string, unknown> | null;
+  reviewSummary: StudioChapterReviewSummary;
   submitCount: number;
   deltas: StudioSceneDelta[];
   updatedAt: string;
@@ -356,14 +378,39 @@ export async function buildStudioSnapshot(bookRoot: string): Promise<StudioSnaps
     const { id } = chapter;
     const baselineHash = sha256String(chapter.prose);
     const baseline = workspaceStatus?.baselines?.[id];
+    const gateRecord = (allGates[id] ?? allGates[`chapter:${id}`] ?? null) as GateRecord | null;
+    const committed = Boolean(gateRecord?.committedDeltaHash);
+    const activeRevision = await revisionStatus(root, id).catch(() => null);
+    const targetHash = activeRevision?.candidateHash ?? baselineHash;
+    const evidence = await reviewEvidence(root, id, targetHash, gateRecord ?? undefined).catch(() => null);
+    const currentFindings = evidence?.current ?? [];
+    const reviewSummary: StudioChapterReviewSummary = {
+      activeBlockingCount: currentFindings.filter((f) => f.severity === 'blocking').length,
+      activeWarningCount: currentFindings.filter((f) => f.severity === 'warning').length,
+      activeInfoCount: currentFindings.filter((f) => f.severity === 'info').length,
+      staleBlockerCount: evidence?.previousBlockers.length ?? 0,
+      missingRoles: Array.isArray(evidence?.missingRoles) ? evidence.missingRoles : [],
+      candidateUnverified: evidence?.missingRoles === null,
+      hasActiveCandidate: Boolean(activeRevision),
+      findings: currentFindings.map((f) => ({
+        id: f.id,
+        dimension: f.dimension,
+        severity: f.severity,
+        message: f.message,
+        startLine: f.startLine,
+        endLine: f.endLine,
+      })),
+    };
     chapters.push({
       ...chapter,
       baselineHash,
       canAuthorize: !!allGates[id]?.committedDeltaHash && baseline?.hash === baselineHash && !baseline.permissionHash,
+      committed,
       targetWords: targetWordRange,
       summary: summariesJson?.chapters?.[id] ?? null,
-      gate: allGates[id] ?? allGates[`chapter:${id}`] ?? null,
+      gate: gateRecord,
       review: await readJsonOptional(at(`.novel/reviews/${id}.json`)),
+      reviewSummary,
       submitCount: submitCounts.get(id) ?? 0,
       deltas: deltasByChapter.get(id) ?? [],
     });

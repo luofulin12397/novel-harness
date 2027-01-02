@@ -320,4 +320,51 @@ describe('novel studio', () => {
       await fs.rm(shelfDir, { recursive: true, force: true });
     }
   });
+
+  it('excludes revoked and stale prior-version findings from active reviewSummary blockers and derives committed from committedDeltaHash', async () => {
+    const initial = await buildStudioSnapshot(sampleBook);
+    const ch1 = initial.chapters.find((c) => c.id === 'ch-001')!;
+    expect(ch1.committed).toBe(Boolean((ch1.gate as { committedDeltaHash?: string } | null)?.committedDeltaHash));
+
+    const realRoot = await fs.realpath(sampleBook);
+    const bookBinding = sha256String(JSON.stringify([realRoot, initial.book.id]));
+    const baseFinding = {
+      book: bookBinding,
+      targetType: 'chapter',
+      targetId: 'ch-001',
+      round: 1,
+      requiredDimensions: ['consistency', 'reader', 'delta'],
+      dimension: 'consistency',
+      excerpt: 'Cold tidewater',
+      startLine: 1,
+      endLine: 2,
+    };
+
+    await fs.mkdir(path.join(sampleBook, '.novel/reviews'), { recursive: true });
+    await fs.writeFile(
+      path.join(sampleBook, '.novel/reviews/ch-001.json'),
+      JSON.stringify({
+        round: 1,
+        revision: 3,
+        receipts: [],
+        observations: [
+          { ...baseFinding, id: 'f-active-block', contentHash: ch1.baselineHash, severity: 'blocking', message: 'Current blocker' },
+          { ...baseFinding, id: 'f-revoked-block', contentHash: ch1.baselineHash, severity: 'blocking', message: 'Revoked blocker' },
+          { ...baseFinding, id: 'f-stale-block', contentHash: '0'.repeat(64), severity: 'blocking', message: 'Prior version blocker' },
+          { ...baseFinding, id: 'f-active-warn', contentHash: ch1.baselineHash, severity: 'warning', message: 'Current warning' },
+        ],
+        revocations: [
+          { id: 'f-revoked-block', reason: 'Resolved', actor: 'editor', timestamp: new Date().toISOString() },
+        ],
+        reports: [],
+      }),
+    );
+
+    const updated = await buildStudioSnapshot(sampleBook);
+    const ch1After = updated.chapters.find((c) => c.id === 'ch-001')!;
+    expect(ch1After.reviewSummary.activeBlockingCount).toBe(1);
+    expect(ch1After.reviewSummary.activeWarningCount).toBe(1);
+    expect(ch1After.reviewSummary.staleBlockerCount).toBe(1);
+    expect(ch1After.reviewSummary.findings.map((f) => f.id).sort()).toEqual(['f-active-block', 'f-active-warn']);
+  });
 });

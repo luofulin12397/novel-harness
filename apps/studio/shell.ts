@@ -12,6 +12,9 @@ import { isDraftDirty } from './draft';
 import { createReadView, type ReaderTab } from './reader';
 import { el, hydrateIcons, icon } from './ui-kit';
 import { renderOverview } from './views/overview';
+import { createStoryView, type StorySubTab } from './views/story';
+import { createCanonView } from './views/canon';
+import { createReviewCenterView } from './views/review-center';
 
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 
@@ -28,6 +31,9 @@ const createBookBtn = $<HTMLButtonElement>('#createBookBtn');
 const menu = $<HTMLDetailsElement>('#exports');
 const overviewContainer = $('#view-overview');
 const readContainer = $('#view-read');
+const storyContainer = $('#view-story');
+const canonContainer = $('#view-canon');
+const reviewContainer = $('#view-review');
 const railButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('#rail button[data-view]'));
 
 interface ShellState {
@@ -84,12 +90,44 @@ const readView = createReadView({
   reload: () => load({ source: 'user' }),
 });
 
+const storyView = createStoryView(storyContainer, {
+  openChapter: (chapterId, readerTab) => navigate('read', { chapterId, readerTab }),
+});
+
+const canonView = createCanonView(canonContainer);
+
+const reviewCenterView = createReviewCenterView(reviewContainer, {
+  openChapter: (chapterId, readerTab) => navigate('read', { chapterId, readerTab }),
+  openChapterReview: (chapterId) => {
+    applyView('read');
+    readView.openReviewFor(chapterId);
+  },
+  reload: () => load({ source: 'user' }),
+});
+
+function renderAllNonReadViews() {
+  renderActiveOverview();
+  storyView.render(state.snapshot);
+  canonView.render(state.snapshot);
+  reviewCenterView.render(state.snapshot);
+}
+
+function resetAllViewsForBookSwitch() {
+  readView.resetBookState();
+  storyView.resetBookState();
+  canonView.resetBookState();
+  reviewCenterView.resetBookState();
+}
+
 function applyView(view: ViewId) {
   if (view !== 'read') readView.exitFocusIfActive();
   state.activeView = view;
   setCurrentView(view);
   overviewContainer.hidden = view !== 'overview';
   readContainer.hidden = view !== 'read';
+  storyContainer.hidden = view !== 'story';
+  canonContainer.hidden = view !== 'canon';
+  reviewContainer.hidden = view !== 'review';
   for (const btn of railButtons) {
     const active = btn.dataset.view === view;
     if (active) btn.setAttribute('aria-current', 'page');
@@ -97,14 +135,18 @@ function applyView(view: ViewId) {
   }
 }
 
-export function navigate(view: ViewId, opts?: { chapterId?: string; readerTab?: ReaderTab }) {
+export function navigate(
+  view: ViewId,
+  opts?: { chapterId?: string; readerTab?: ReaderTab; subTab?: StorySubTab },
+) {
   applyView(view);
   if (view === 'read' && (opts?.chapterId || opts?.readerTab)) {
     readView.selectById(opts.chapterId, opts.readerTab);
   }
-  if (view === 'overview') {
-    renderActiveOverview();
-  }
+  if (view === 'overview') renderActiveOverview();
+  else if (view === 'story') storyView.render(state.snapshot, { subTab: opts?.subTab });
+  else if (view === 'canon') canonView.render(state.snapshot);
+  else if (view === 'review') reviewCenterView.render(state.snapshot);
 }
 
 for (const btn of railButtons) {
@@ -167,7 +209,7 @@ async function switchBook(targetDirName: string): Promise<boolean> {
   state.activeBook = targetDirName;
   state.activeWorkspaceId = '';
   setCurrentBook(targetDirName);
-  readView.resetBookState();
+  resetAllViewsForBookSwitch();
   syncHeaderBooks();
   await load({ source: 'user' });
   return true;
@@ -204,7 +246,7 @@ newBookForm.onsubmit = async (event) => {
     state.activeBook = data.dirName;
     state.activeWorkspaceId = '';
     setCurrentBook(data.dirName);
-    readView.resetBookState();
+    resetAllViewsForBookSwitch();
     await load({ source: 'user' });
   } catch (err) {
     newBookStatus.textContent = err instanceof Error ? err.message : String(err);
@@ -256,7 +298,7 @@ async function load(opts: { source: 'init' | 'user' | 'sse' }) {
         state.hasInitializedView = true;
         applyView('overview');
       }
-      renderActiveOverview();
+      renderAllNonReadViews();
       $('#error').hidden = true;
       return;
     }
@@ -264,7 +306,7 @@ async function load(opts: { source: 'init' | 'user' | 'sse' }) {
     const bookChanged =
       state.activeWorkspaceId !== '' && state.activeWorkspaceId !== next.workspaceId;
     if (bookChanged) {
-      readView.resetBookState();
+      resetAllViewsForBookSwitch();
     }
 
     state.emptyShelf = false;
@@ -278,7 +320,7 @@ async function load(opts: { source: 'init' | 'user' | 'sse' }) {
     }
 
     readView.updateSnapshot(next, { isSse: opts.source === 'sse' });
-    renderActiveOverview();
+    renderAllNonReadViews();
     $('#error').hidden = true;
   } catch {
     if (request !== revision) return;
