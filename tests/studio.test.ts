@@ -1,8 +1,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { runInNewContext, Script } from 'node:vm';
-import { renderStudioHtml } from '../src/studio/ui.js';
+import { parseProseBlocks, resolveByteSelection } from '../apps/studio/annotations-core.js';
 import { sha256String } from '../src/storage/index.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { materializeWorkspaceContinuityState } from '../src/domain/continuity.js';
@@ -135,22 +134,25 @@ describe('novel studio', () => {
   });
 
   it('maps the second occurrence and multiline DOM offsets back to exact Markdown bytes', () => {
-    const script = renderStudioHtml().split('<script>')[1]!.split('</script>')[0]!;
-    new Script(script);
     const prose = '# 标题\r\n\r\n重复\r\n\r\n重复🐋\r\n中段';
-    const ch = { prose, baselineHash: sha256String(prose) };
-    const view = runInNewContext(script.slice(script.indexOf('function esc('), script.indexOf('function gateBadge('))
-      + '\n;({renderProse, selectedSource})', { TextEncoder });
-    const html: string = view.renderProse(prose);
-    const offsets = Array.from(html.matchAll(/data-source="(\d+)"/g), m => Number(m[1]));
-    expect(offsets).toHaveLength(2);
-    const node = { nodeType: 3, data: '重复🐋\n中段', parentElement: { dataset: { source: offsets[1] } } };
-    const result = view.selectedSource(ch, {
-      startContainer: node, endContainer: node, startOffset: 0, endOffset: node.data.length,
+    const baselineHash = sha256String(prose);
+    const paragraphs = parseProseBlocks(prose);
+    expect(paragraphs).toHaveLength(2);
+    const secondRun = paragraphs[1]!.runs[0]!;
+    expect(secondRun.text).toBe('重复🐋\r\n中段');
+    const result = resolveByteSelection(
+      prose,
+      secondRun.offset,
+      secondRun.offset + secondRun.text.length,
+      baselineHash,
+    );
+    expect(result).toBeDefined();
+    expect(result!.quote).toBe('重复🐋\r\n中段');
+    expect(result!.selection).toEqual({
+      baselineHash,
+      start: Buffer.byteLength(prose.slice(0, prose.lastIndexOf('重复'))),
+      end: Buffer.byteLength(prose),
     });
-    expect(result.quote).toBe('重复🐋\r\n中段');
-    expect(result.selection).toEqual({ baselineHash: ch.baselineHash,
-      start: Buffer.byteLength(prose.slice(0, prose.lastIndexOf('重复'))), end: Buffer.byteLength(prose) });
   });
 
   it('saves only a versioned working copy and rejects stale windows and foreign requests', async () => {
@@ -229,7 +231,15 @@ describe('novel studio', () => {
     });
 
     try {
-      const htmlRes = await fetch(`${running.url}/`);
+      const rootRedirect = await fetch(`${running.url}/?book=demo&view=story`, { redirect: 'manual' });
+      expect(rootRedirect.status).toBe(302);
+      expect(rootRedirect.headers.get('location')).toBe('/studio/?book=demo&view=story');
+
+      const indexRedirect = await fetch(`${running.url}/index.html?view=canon`, { redirect: 'manual' });
+      expect(indexRedirect.status).toBe(302);
+      expect(indexRedirect.headers.get('location')).toBe('/studio/?view=canon');
+
+      const htmlRes = await fetch(`${running.url}/studio/`);
       expect(htmlRes.status).toBe(200);
       const html = await htmlRes.text();
       expect(html).toContain('Novel Studio');

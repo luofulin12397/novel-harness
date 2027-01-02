@@ -1,6 +1,7 @@
 import { apiUrl } from './book-context';
 import type { StudioChapter } from '../../src/studio/snapshot';
 import type { StudioEditorNote } from '../../src/studio/notes';
+import { parseProseBlocks, resolveByteSelection } from './annotations-core';
 
 type SelectionRef = NonNullable<StudioEditorNote['selection']>;
 const encoder = new TextEncoder();
@@ -27,32 +28,21 @@ export function renderText(text: string) {
   reset();
   offsets.clear();
   source = text;
-  const body = text.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/,'').replace(/^#\s+.*\r?\n?/,'');
-  let cursor = text.length - body.length;
   const blocks = document.createDocumentFragment();
-  for (const paragraph of body.split(/\r?\n\s*\r?\n/)) {
-    if (!paragraph) continue;
-    const base = text.indexOf(paragraph, cursor);
-    cursor = base + paragraph.length;
+  for (const para of parseProseBlocks(text)) {
     const p = document.createElement('p');
-    if (/^[\s「『“]*\p{Script=Han}/u.test(paragraph)) p.dataset.zh = '';
-    const append = (value: string, at: number, tag?: string) => {
-      if (!value) return;
-      const node = document.createTextNode(value);
-      offsets.set(node,base+at);
-      if (tag) {
-        const parent = document.createElement(tag);
+    if (para.zh) p.dataset.zh = '';
+    for (const run of para.runs) {
+      const node = document.createTextNode(run.text);
+      offsets.set(node, run.offset);
+      if (run.tag) {
+        const parent = document.createElement(run.tag);
         parent.append(node);
         p.append(parent);
-      } else p.append(node);
-    };
-    let pos = 0;
-    for (const m of paragraph.matchAll(/\*\*([^*]+)\*\*|\*([^*]+)\*|\x60([^\x60]+)\x60/g)) {
-      append(paragraph.slice(pos,m.index),pos);
-      append(m[1] || m[2] || m[3]!, m.index!+(m[1]?2:1), m[1]?'strong':m[2]?'em':'code');
-      pos = m.index!+m[0].length;
+      } else {
+        p.append(node);
+      }
     }
-    append(paragraph.slice(pos),pos);
     blocks.append(p);
   }
   prose.replaceChildren(blocks);
@@ -94,11 +84,9 @@ export function bindNotes(getChapter:()=>StudioChapter|undefined, getWorkspace:(
     const r = sel.getRangeAt(0);
     const start = offsets.get(r.startContainer as Text), end = offsets.get(r.endContainer as Text);
     if (start === undefined || end === undefined) return;
-    const a = start+r.startOffset, b = end+r.endOffset;
-    const quote = source.slice(a,b);
-    if (!quote.trim()) return;
-    const lo = encoder.encode(source.slice(0,a)).length;
-    picked = {quote,selection:{baselineHash:ch.baselineHash,start:lo,end:lo+encoder.encode(quote).length}};
+    const resolved = resolveByteSelection(source, start + r.startOffset, end + r.endOffset, ch.baselineHash);
+    if (!resolved) return;
+    picked = resolved;
     button.textContent = '选段批注';
     button.classList.add('ready');
   }

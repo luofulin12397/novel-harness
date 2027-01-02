@@ -12,7 +12,6 @@ import { initBookWorkspace } from '../domain/workspace-init.js';
 import { withWorkspaceLock } from '../storage/lock.js';
 import { z } from 'zod';
 import { buildStudioSnapshot } from './snapshot.js';
-import { renderStudioHtml } from './ui.js';
 import { generateCandidate, reviewPreview, selectCandidate, rejectCandidate } from './review.js';
 import { prepareHandoff, receiveHandoff } from './handoff.js';
 import { ConfigImpactConflict, getStudioCapabilities, updateBookConfig } from './config.js';
@@ -216,7 +215,6 @@ export async function startStudioServer(options: StudioServerOptions): Promise<R
     return first;
   }
 
-  const html = renderStudioHtml();
   // 只开放构建产物清单，书稿目录和任意 URL 均不能成为静态文件路径。
   const readerFiles = new Map<string, readonly [string, string]>([
     ['/studio/', ['index.html', 'text/html']],
@@ -241,7 +239,7 @@ export async function startStudioServer(options: StudioServerOptions): Promise<R
         res.end(bytes);
       } catch {
         res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' });
-        res.end('新版工作台未构建，请执行 npm run build:studio。旧版入口为 /');
+        res.end('Novel Studio 前端尚未构建，请先执行 npm run build:studio。');
       }
       return;
     }
@@ -324,11 +322,8 @@ export async function startStudioServer(options: StudioServerOptions): Promise<R
         res.end();
         return;
       }
-      res.writeHead(200, {
-        'Content-Type': 'text/html; charset=utf-8',
-        'Cache-Control': 'no-store',
-      });
-      res.end(html);
+      res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Novel Studio 前端尚未构建，请先执行 npm run build:studio。');
       return;
     }
 
