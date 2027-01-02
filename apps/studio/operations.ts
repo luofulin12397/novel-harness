@@ -1,3 +1,4 @@
+import { apiUrl } from './book-context';
 import type { StudioChapter, StudioSnapshot } from '../../src/studio/snapshot';
 import type { listHistory, previewHistory, restoreHistory } from '../../src/studio/drafts';
 import { openHandoff } from './handoff';
@@ -12,7 +13,7 @@ const date = (value: string) => new Date(value).toLocaleString('zh-CN',{hour12:f
 const message = (err: unknown) => err instanceof Error ? err.message : '连接失败，请刷新核对。';
 export function api(workspaceId: string) {
   return async <T>(route: string, input?: object): Promise<T> => {
-    const res = await fetch('/api/'+route, {
+    const res = await fetch(apiUrl('/api/'+route), {
       headers: {'X-Novel-Studio':'1','X-Novel-Workspace':workspaceId,'Content-Type':'application/json'},
       method:input ? 'POST':'GET', body:input && JSON.stringify(input), cache:'no-store',
     });

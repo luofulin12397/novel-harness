@@ -1,3 +1,4 @@
+import { apiUrl } from './book-context';
 import type { StudioChapter } from '../../src/studio/snapshot';
 import type { Draft } from '../../src/studio/drafts';
 
@@ -41,7 +42,7 @@ export async function openDraft(ch: StudioChapter, workspaceId: string) {
   if (dialog.open) return;
   const headers = { 'X-Novel-Workspace': workspaceId, 'X-Novel-Studio': '1', 'Content-Type': 'application/json' };
   const fetchDraft = async (): Promise<Draft | null> => {
-    const res = await fetch('/api/drafts?chapterId='+encodeURIComponent(ch.id), { headers, cache:'no-store' });
+    const res = await fetch(apiUrl('/api/drafts?chapterId='+encodeURIComponent(ch.id)), { headers, cache:'no-store' });
     if (!res.ok) throw Error((await res.json()).error);
     return res.json();
   };
@@ -158,7 +159,7 @@ export async function openDraft(ch: StudioChapter, workspaceId: string) {
     busy = save.disabled = restart.disabled = box.readOnly = true;
     status.textContent = restarting ? '正在备份旧稿并载入当前正文…' : '保存中…';
     try {
-      const res = await fetch('/api/drafts', {method:'POST', headers, body: JSON.stringify({
+      const res = await fetch(apiUrl('/api/drafts'), {method:'POST', headers, body: JSON.stringify({
         chapterId: ch.id, baselineHash: ch.baselineHash, previousDraftHash: prior?.draftHash ?? null,
         ...(restarting ? {action:'restartFromOriginal'} : {text:header+raw}),
       })});
@@ -171,7 +172,7 @@ export async function openDraft(ch: StudioChapter, workspaceId: string) {
         const latest = await fetchDraft();
         if (latest && latest.draftHash !== prior?.draftHash) displayOther('另一窗口保存的工作稿',latest.text);
         else {
-          const snapshot = await fetch('/api/snapshot',{headers});
+          const snapshot = await fetch(apiUrl('/api/snapshot'),{headers});
           if (snapshot.ok) {
             const chapter = (await snapshot.json()).chapters.find((c:StudioChapter) => c.id === ch.id);
             if (chapter) displayOther('已变化的原稿',chapter.prose);

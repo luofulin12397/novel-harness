@@ -1,4 +1,6 @@
+import { apiUrl, currentBook, setCurrentBook } from './book-context';
 import type { StudioChapter, StudioSnapshot } from '../../src/studio/snapshot';
+import type { StudioShelfBook } from '../../src/studio/server';
 import { openDraft } from './draft';
 import { openHistory, showTasks, stopTasks } from './operations';
 import { openReview } from './review';
@@ -145,7 +147,9 @@ function details() {
     if (!notes.length) panel.append(el('p','本章暂无批注。'));
     for (const n of notes) {
       if (n.quote) panel.append(el('blockquote',n.quote));
-      panel.append(el('p',n.note),el('small',n.status === 'resolved' ? '已解决' : '待处理'),el('hr'));
+      panel.append(el('p',n.note),el('small',n.status === 'resolved' ? '已解决' : '待处理'));
+      const actions = el('div');
+      actions.className = 'noteActions';
       const ref = n.grant ?? n.selection;
       if (ref) {
         const stale = ref.baselineHash !== current.baselineHash;
@@ -154,13 +158,35 @@ function details() {
         jump.onclick = () => {
           if (current && !locate(n,current)) jump.textContent = '请重新核对原文';
         };
-        panel.lastElementChild!.before(jump);
+        actions.append(jump);
       }
+      const toggle = el('button', n.status === 'resolved' ? '重新打开' : '标记已解决');
+      toggle.onclick = async () => {
+        toggle.disabled = true;
+        try {
+          await fetch(apiUrl('/api/notes/' + encodeURIComponent(n.id)), {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', 'X-Novel-Studio': '1', 'X-Novel-Workspace': snapshot?.workspaceId ?? '' },
+            body: JSON.stringify({ status: n.status === 'resolved' ? 'open' : 'resolved' }),
+          });
+          await load();
+        } finally { toggle.disabled = false; }
+      };
+      const del = el('button', '删除');
+      del.onclick = async () => {
+        if (!confirm('确认删除这条批注？')) return;
+        del.disabled = true;
+        try {
+          await fetch(apiUrl('/api/notes/' + encodeURIComponent(n.id)), {
+            method: 'DELETE',
+            headers: { 'X-Novel-Studio': '1', 'X-Novel-Workspace': snapshot?.workspaceId ?? '' },
+          });
+          await load();
+        } finally { del.disabled = false; }
+      };
+      actions.append(toggle, del);
+      panel.append(actions, el('hr'));
     }
-    const link = el('a','前往旧版处理批注');
-    link.href = '/';
-    link.append(icon('arrow'));
-    panel.append(link);
     return;
   }
   const fm = current.outline?.frontmatter;
@@ -231,14 +257,114 @@ function select(ch: StudioChapter | undefined, refresh = false) {
 $('#prev').onclick = () => { if (index()>0) select(snapshot?.chapters[index()-1]); };
 $('#next').onclick = () => { const next = snapshot?.chapters[index()+1]; if (next) select(next); };
 
+const bookPicker = $<HTMLSelectElement>('#bookPicker');
+const newBookBtn = $<HTMLButtonElement>('#newBook');
+const newBookDialog = $<HTMLDialogElement>('#newBookDialog');
+const newBookForm = $<HTMLFormElement>('#newBookForm');
+const newBookName = $<HTMLInputElement>('#newBookName');
+const newBookSlug = $<HTMLInputElement>('#newBookSlug');
+const newBookStatus = $('#newBookStatus');
+const createBookBtn = $<HTMLButtonElement>('#createBookBtn');
+
+function updateExportLinks() {
+  $<HTMLAnchorElement>('#exportMd').href = apiUrl('/api/export?format=md');
+  $<HTMLAnchorElement>('#exportTxt').href = apiUrl('/api/export?format=txt');
+}
+
+async function refreshBooks() {
+  try {
+    const res = await fetch('/api/books', { cache: 'no-store' });
+    if (!res.ok) return;
+    const data = await res.json() as { mode: 'shelf' | 'single'; books: StudioShelfBook[] };
+    const isShelf = data.mode === 'shelf';
+    newBookBtn.hidden = !isShelf;
+    bookPicker.hidden = !isShelf || data.books.length === 0;
+    bookPicker.replaceChildren();
+    for (const b of data.books) {
+      bookPicker.add(new Option(`${b.title} (${b.chapterCount} 章)`, b.dirName));
+    }
+    if (isShelf && data.books.length > 0) {
+      const selected = data.books.some(b => b.dirName === currentBook())
+        ? currentBook()
+        : data.books[0]!.dirName;
+      setCurrentBook(selected);
+      bookPicker.value = selected;
+    }
+    updateExportLinks();
+  } catch {
+    // ignore shelf fetch errors; snapshot error banner handles offline state
+  }
+}
+
+bookPicker.onchange = () => {
+  setCurrentBook(bookPicker.value);
+  updateExportLinks();
+  positions.clear();
+  current = undefined;
+  query.value = '';
+  void load();
+};
+
+newBookBtn.onclick = () => {
+  newBookName.value = '';
+  newBookSlug.value = '';
+  newBookStatus.textContent = '';
+  newBookDialog.showModal();
+  newBookName.focus();
+};
+$('#cancelNewBook').onclick = () => newBookDialog.close();
+newBookForm.onsubmit = async (event) => {
+  event.preventDefault();
+  const title = newBookName.value.trim();
+  const dirName = newBookSlug.value.trim();
+  if (!title) { newBookStatus.textContent = '请输入书名。'; return; }
+  createBookBtn.disabled = true;
+  newBookStatus.textContent = '正在创建…';
+  try {
+    const res = await fetch('/api/books', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Novel-Studio': '1' },
+      body: JSON.stringify(dirName ? { title, dirName } : { title }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw Error(data.error || '创建失败');
+    newBookDialog.close();
+    setCurrentBook(data.dirName);
+    await refreshBooks();
+    positions.clear();
+    current = undefined;
+    await load();
+  } catch (err) {
+    newBookStatus.textContent = err instanceof Error ? err.message : String(err);
+  } finally {
+    createBookBtn.disabled = false;
+  }
+};
+
 let revision = 0;
 async function load() {
   const request = ++revision;
   try {
-    const response = await fetch('/api/snapshot', { cache:'no-store' });
+    await refreshBooks();
+    const response = await fetch(apiUrl('/api/snapshot'), { cache:'no-store' });
     if (!response.ok) throw Error('snapshot');
-    const next: StudioSnapshot = await response.json();
+    const next = await response.json() as StudioSnapshot & { emptyShelf?: boolean };
     if (request !== revision) return;
+    if (next.emptyShelf) {
+      snapshot = undefined;
+      current = undefined;
+      document.title = '书架 · Novel Studio';
+      $('#book').textContent = '书架暂无小说';
+      $('#stats').textContent = '点击顶部「+ 新建小说」开始创作';
+      $('#chapters').replaceChildren(el('small', '暂无书籍'));
+      $('#count').textContent = '0';
+      $('#title').textContent = '欢迎使用 Novel Studio';
+      $('#number').textContent = '';
+      $('#meta').textContent = '';
+      renderText('当前书架目录为空，请点击顶部「+ 新建小说」创建第一部作品。');
+      $('#error').hidden = true;
+      return;
+    }
     if (snapshot && snapshot.bookRoot !== next.bookRoot) {
       positions.clear();
       current = undefined;

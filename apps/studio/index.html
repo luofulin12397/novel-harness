@@ -10,13 +10,14 @@
 <body>
 <header>
   <div class="brand"><svg width="29" height="30" viewBox="0 0 30 30" aria-hidden="true"><path fill="currentColor" d="M1 5l12 5v17L1 22zm16 5 12-5v17l-12 5z"/><path fill="#b49357" d="M15 0l2 4-2 4-2-4z"/></svg>Novel Studio</div>
+  <select id="bookPicker" aria-label="切换小说" hidden></select>
+  <button id="newBook" hidden>+ 新建小说</button>
   <span id="live" role="status">正在连接</span>
   <div class="spacer"></div>
   <button id="theme" title="切换夜航主题"></button>
   <details id="exports"><summary><i data-icon="export"></i>导出<i data-icon="down"></i></summary>
-    <div class="menu"><a href="/api/export?format=md" download>全书原稿 · Markdown</a><a href="/api/export?format=txt" download>全书原稿 · TXT</a></div>
+    <div class="menu"><a id="exportMd" href="/api/export?format=md" download>全书原稿 · Markdown</a><a id="exportTxt" href="/api/export?format=txt" download>全书原稿 · TXT</a></div>
   </details>
-  <a class="legacy" href="/">旧版工作台<i data-icon="arrow"></i></a>
 </header>
 <div id="error" role="alert" hidden><span></span><button id="retry">重新加载</button></div>
 <div class="layout">
@@ -36,7 +37,7 @@
     <label class="search"><i data-icon="search"></i><input type="search" id="query" placeholder="搜索章节或正文" aria-label="搜索章节或正文"></label>
     <div class="heading">章节目录<span id="count"></span></div>
     <div id="chapters"></div>
-    <div class="shelfEnd"><span id="bookProgress"></span><div class="spacer"></div><a href="/studio/lab/" target="_blank" rel="noopener" title="在独立样本中验证编辑，不修改本书">编辑实验<i data-icon="arrow"></i></a></div>
+    <div class="shelfEnd"><span id="bookProgress"></span></div>
   </nav>
   <main>
     <div class="toolbar">
@@ -133,6 +134,16 @@
     <label id="permission"><input id="authorize" type="checkbox"> 授权智能体仅修订以上选段，生成候选稿</label>
     <small id="noteHint"></small>
     <div class="dialogFoot"><span id="noteStatus" role="status"></span><button type="submit" id="saveNote" class="primary">保存批注</button></div>
+  </form>
+</dialog>
+<dialog id="newBookDialog" aria-labelledby="newBookTitle">
+  <form id="newBookForm">
+    <div class="dialogHead"><h2 id="newBookTitle">新建小说</h2><button type="button" id="cancelNewBook">取消</button></div>
+    <div class="newBookFields">
+      <label>书名<input id="newBookName" type="text" required maxlength="120" placeholder="例如：长夜将明"></label>
+      <label>目录名（可选，仅英文/数字/-/_，留空自动生成）<input id="newBookSlug" type="text" maxlength="64" pattern="[a-zA-Z0-9_-]*" placeholder="例如：long-night"></label>
+    </div>
+    <div class="dialogFoot"><span id="newBookStatus" role="status"></span><button type="submit" id="createBookBtn" class="primary">创建新书</button></div>
   </form>
 </dialog>
 </body></html>

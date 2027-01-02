@@ -201,3 +201,12 @@ article{padding:32px 23px 45px}
 }
 @media(max-width:400px){.toolbar button{padding:4px;font-size:12px}.toolbar i svg{width:14px}}
 #reviewProgress { overflow-wrap: anywhere; border-inline-start: 3px solid currentColor; padding-inline: 1em; margin-block: 1em; }
+
+#bookPicker{max-width:240px;height:30px;padding:0 8px;border:1px solid var(--line);border-radius:7px;background:var(--card);color:var(--ink);font-size:13px}
+#newBook{height:30px;padding:0 10px;border:1px solid var(--accent);border-radius:7px;background:transparent;color:var(--accent);font-size:13px;cursor:pointer}
+#newBook:hover{background:var(--accent);color:#fff}
+.newBookFields{display:grid;gap:12px;padding:16px}
+.newBookFields label{display:grid;gap:6px;font-size:13px;color:var(--muted)}
+.newBookFields input{padding:8px 10px;border:1px solid var(--line);border-radius:7px;background:var(--card);color:var(--ink);font-size:14px}
+.noteActions{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+.noteActions button{font-size:12px;padding:3px 8px}

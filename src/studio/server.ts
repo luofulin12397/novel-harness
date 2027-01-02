@@ -2,17 +2,26 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { parse as parseYaml } from 'yaml';
 import { buildExportDocument } from './export.js';
 import { locateSelection, readEditorNotes, selectionGrant, writeEditorNotes, type StudioEditorNote } from './notes.js';
 import { DraftConflict, listHistory, previewHistory, readDraft, restoreHistory, saveDraft } from './drafts.js';
 import { sha256String } from '../storage/hash.js';
 import { editPermission, revisionStatus } from '../domain/edit-permission.js';
+import { initBookWorkspace } from '../domain/workspace-init.js';
 import { withWorkspaceLock } from '../storage/lock.js';
 import { z } from 'zod';
 import { buildStudioSnapshot } from './snapshot.js';
 import { renderStudioHtml } from './ui.js';
 import { generateCandidate, reviewPreview, selectCandidate, rejectCandidate } from './review.js';
 import { prepareHandoff, receiveHandoff } from './handoff.js';
+
+export interface StudioShelfBook {
+  dirName: string;
+  id: string;
+  title: string;
+  chapterCount: number;
+}
 
 const studioActions = new Map<string, (root: string, input: unknown) => Promise<unknown>>([
   ['POST /api/review/receive', receiveHandoff],
@@ -28,7 +37,8 @@ export interface StudioServerOptions {
     start: (noteId: string, handoffId?: string) => Promise<unknown>;
     status: () => Promise<unknown>;
   };
-  bookRoot: string;
+  bookRoot?: string;
+  booksDir?: string;
   port: number;
   host: string;
 }
@@ -60,11 +70,64 @@ async function readJsonBody<T = Record<string, unknown>>(req: http.IncomingMessa
   return (raw ? JSON.parse(raw) : {}) as T;
 }
 
+const SAFE_BOOK_DIR = /^[a-zA-Z0-9_-]+$/;
+
+async function inspectBookMeta(root: string, dirName: string): Promise<StudioShelfBook | null> {
+  const yamlPath = path.join(root, 'book.yaml');
+  try {
+    const raw = await fs.promises.readFile(yamlPath, 'utf8');
+    const parsed = parseYaml(raw) as { id?: unknown; title?: unknown } | null;
+    if (!parsed || typeof parsed !== 'object') return null;
+    let chapterCount = 0;
+    try {
+      const chEntries = await fs.promises.readdir(path.join(root, 'chapters'));
+      chapterCount = chEntries.filter((f) => f.endsWith('.md')).length;
+    } catch {
+      // chapters dir may not exist yet
+    }
+    return {
+      dirName,
+      id: typeof parsed.id === 'string' && parsed.id.trim() ? parsed.id.trim() : dirName,
+      title: typeof parsed.title === 'string' && parsed.title.trim() ? parsed.title.trim() : dirName,
+      chapterCount,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function listShelfBooks(booksDir: string): Promise<StudioShelfBook[]> {
+  try {
+    const entries = await fs.promises.readdir(booksDir, { withFileTypes: true });
+    const books: StudioShelfBook[] = [];
+    for (const entry of entries) {
+      if (!entry.isDirectory() || !SAFE_BOOK_DIR.test(entry.name)) continue;
+      const meta = await inspectBookMeta(path.join(booksDir, entry.name), entry.name);
+      if (meta) books.push(meta);
+    }
+    books.sort((a, b) => a.dirName.localeCompare(b.dirName));
+    return books;
+  } catch {
+    return [];
+  }
+}
+
+function slugifyDirName(title: string): string {
+  const ascii = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  if (ascii.length >= 2) return ascii.slice(0, 48);
+  const stamp = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14);
+  return `book-${stamp}`;
+}
+
 export async function startStudioServer(options: StudioServerOptions): Promise<RunningStudioServer> {
-  const bookRoot = path.resolve(options.bookRoot);
-  const workspaceId = sha256String(bookRoot);
+  const shelfMode = Boolean(options.booksDir);
+  const booksDir = options.booksDir ? path.resolve(options.booksDir) : null;
+  const singleBookRoot = options.bookRoot ? path.resolve(options.bookRoot) : null;
+  if (!booksDir && !singleBookRoot) {
+    throw new Error('Studio server requires either bookRoot or booksDir');
+  }
   const sseClients = new Set<http.ServerResponse>();
-  const watchers: fs.FSWatcher[] = [];
+  const watchers = new Map<string, fs.FSWatcher>();
 
   let debounceTimer: NodeJS.Timeout | null = null;
   const broadcastChange = () => {
@@ -81,32 +144,75 @@ export async function startStudioServer(options: StudioServerOptions): Promise<R
     }, 220);
   };
 
-  const watchDirs = [
-    bookRoot,
-    path.join(bookRoot, 'chapters'),
-    path.join(bookRoot, 'outline'),
-    path.join(bookRoot, 'outline', 'parts'),
-    path.join(bookRoot, 'outline', 'events'),
-    path.join(bookRoot, 'outline', 'chapters'),
-    path.join(bookRoot, 'canon', 'entities'),
-    path.join(bookRoot, 'canon', 'axioms'),
-    path.join(bookRoot, '.novel'),
-  ];
-
-  for (const dir of watchDirs) {
-    if (!fs.existsSync(dir)) continue;
+  const watchDirOnce = (dir: string, recursive: boolean) => {
+    const key = `${recursive ? 'R:' : 'S:'}${dir}`;
+    if (watchers.has(key) || !fs.existsSync(dir)) return;
     try {
-      // 从常驻目录递归监听，覆盖运行中首次创建的授权和按章节分层的候选。
-      const recursive = dir === path.join(bookRoot, '.novel');
       const watcher = fs.watch(dir, { persistent: false, recursive }, (_, file) => {
         if (recursive && file === '.lock') return;
         broadcastChange();
       });
-      watcher.on('error', () => watcher.close());
-      watchers.push(watcher);
+      watcher.on('error', () => {
+        watcher.close();
+        watchers.delete(key);
+      });
+      watchers.set(key, watcher);
     } catch {
       // Ignore platforms/directories that cannot be watched
     }
+  };
+
+  const watchBook = (root: string) => {
+    const dirs = [
+      root,
+      path.join(root, 'chapters'),
+      path.join(root, 'outline'),
+      path.join(root, 'outline', 'parts'),
+      path.join(root, 'outline', 'events'),
+      path.join(root, 'outline', 'chapters'),
+      path.join(root, 'canon', 'entities'),
+      path.join(root, 'canon', 'axioms'),
+      path.join(root, '.novel'),
+    ];
+    for (const dir of dirs) {
+      watchDirOnce(dir, dir === path.join(root, '.novel'));
+    }
+  };
+
+  if (singleBookRoot) {
+    watchBook(singleBookRoot);
+  }
+  if (booksDir) {
+    await fs.promises.mkdir(booksDir, { recursive: true });
+    watchDirOnce(booksDir, false);
+    for (const book of await listShelfBooks(booksDir)) {
+      watchBook(path.join(booksDir, book.dirName));
+    }
+  }
+
+  async function resolveBookRoot(reqUrl: URL): Promise<string | null> {
+    if (!shelfMode || !booksDir) return singleBookRoot;
+    const requested = reqUrl.searchParams.get('book')?.trim() ?? '';
+    if (requested) {
+      if (!SAFE_BOOK_DIR.test(requested)) {
+        throw new Error('无效的书籍标识。');
+      }
+      const candidate = path.resolve(booksDir, requested);
+      const rel = path.relative(booksDir, candidate);
+      if (rel.startsWith('..') || path.isAbsolute(rel)) {
+        throw new Error('非法书籍路径。');
+      }
+      if (!fs.existsSync(path.join(candidate, 'book.yaml'))) {
+        throw new Error(`未找到书籍：${requested}`);
+      }
+      watchBook(candidate);
+      return candidate;
+    }
+    const books = await listShelfBooks(booksDir);
+    if (!books.length) return null;
+    const first = path.join(booksDir, books[0]!.dirName);
+    watchBook(first);
+    return first;
   }
 
   const html = renderStudioHtml();
@@ -143,6 +249,104 @@ export async function startStudioServer(options: StudioServerOptions): Promise<R
       sendJson(res, 403, { error: 'Cross-origin writes are not allowed' });
       return;
     }
+
+    if (req.method === 'GET' && reqUrl.pathname === '/api/books') {
+      try {
+        if (shelfMode && booksDir) {
+          const books = await listShelfBooks(booksDir);
+          sendJson(res, 200, { mode: 'shelf', books });
+        } else if (singleBookRoot) {
+          const meta = await inspectBookMeta(singleBookRoot, path.basename(singleBookRoot));
+          sendJson(res, 200, { mode: 'single', books: meta ? [meta] : [] });
+        }
+      } catch (err) {
+        sendJson(res, 500, { error: (err as Error).message });
+      }
+      return;
+    }
+
+    if (req.method === 'POST' && reqUrl.pathname === '/api/books') {
+      if (!shelfMode || !booksDir) {
+        sendJson(res, 403, { error: '当前为单书模式，请使用 novel studio --books-dir ./books 启动多书书架。' });
+        return;
+      }
+      if (req.headers['x-novel-studio'] !== '1') {
+        sendJson(res, 403, { error: 'Studio confirmation required' });
+        return;
+      }
+      try {
+        const body = z.object({
+          title: z.string().trim().min(1).max(120),
+          dirName: z.string().trim().regex(SAFE_BOOK_DIR).max(64).optional(),
+          profile: z.string().trim().min(1).max(64).optional(),
+        }).strict().parse(await readJsonBody(req));
+        const dirName = body.dirName || slugifyDirName(body.title);
+        const target = path.resolve(booksDir, dirName);
+        const rel = path.relative(booksDir, target);
+        if (rel.startsWith('..') || path.isAbsolute(rel)) {
+          sendJson(res, 400, { error: '非法书籍目录名。' });
+          return;
+        }
+        if (fs.existsSync(target)) {
+          sendJson(res, 409, { error: `目录 "${dirName}" 已存在，不会覆盖旧书，请换一个目录名。` });
+          return;
+        }
+        const created = await initBookWorkspace({ bookRoot: target, title: body.title, profile: body.profile });
+        watchBook(target);
+        broadcastChange();
+        sendJson(res, 201, { dirName, id: created.bookId, title: created.title, chapterCount: 0 });
+      } catch (err) {
+        sendJson(res, 400, { error: (err as Error).message });
+      }
+      return;
+    }
+
+    if (req.method === 'GET' && reqUrl.pathname === '/api/events') {
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache',
+        Connection: 'keep-alive',
+      });
+      res.write(`event: connected\ndata: ${JSON.stringify({ ts: Date.now() })}\n\n`);
+      sseClients.add(res);
+      req.on('close', () => {
+        sseClients.delete(res);
+      });
+      return;
+    }
+
+    if (req.method === 'GET' && (reqUrl.pathname === '/' || reqUrl.pathname === '/index.html')) {
+      const studioV2Index = new URL('../../dist/studio-v2/index.html', import.meta.url);
+      if (fs.existsSync(studioV2Index)) {
+        const search = reqUrl.search || '';
+        res.writeHead(302, { Location: `/studio/${search}` });
+        res.end();
+        return;
+      }
+      res.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-store',
+      });
+      res.end(html);
+      return;
+    }
+
+    let bookRoot: string | null = null;
+    try {
+      bookRoot = await resolveBookRoot(reqUrl);
+    } catch (err) {
+      sendJson(res, 404, { error: (err as Error).message });
+      return;
+    }
+    if (!bookRoot) {
+      if (req.method === 'GET' && reqUrl.pathname === '/api/snapshot') {
+        sendJson(res, 200, { emptyShelf: true, booksDir });
+        return;
+      }
+      sendJson(res, 404, { error: '书架为空，请先新建一部小说。' });
+      return;
+    }
+    const workspaceId = sha256String(bookRoot);
 
     // 同一端口可能已换书，防止旧页面把同名章节的工作稿写入另一工作区。
     if (req.headers['x-novel-workspace'] !== undefined && req.headers['x-novel-workspace'] !== workspaceId) {
@@ -351,29 +555,6 @@ export async function startStudioServer(options: StudioServerOptions): Promise<R
       return;
     }
 
-    if (req.method === 'GET' && reqUrl.pathname === '/api/events') {
-      res.writeHead(200, {
-        'Content-Type': 'text/event-stream; charset=utf-8',
-        'Cache-Control': 'no-cache',
-        Connection: 'keep-alive',
-      });
-      res.write(`event: connected\ndata: ${JSON.stringify({ ts: Date.now() })}\n\n`);
-      sseClients.add(res);
-      req.on('close', () => {
-        sseClients.delete(res);
-      });
-      return;
-    }
-
-    if (req.method === 'GET' && (reqUrl.pathname === '/' || reqUrl.pathname === '/index.html')) {
-      res.writeHead(200, {
-        'Content-Type': 'text/html; charset=utf-8',
-        'Cache-Control': 'no-store',
-      });
-      res.end(html);
-      return;
-    }
-
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Not Found');
   });
@@ -389,7 +570,8 @@ export async function startStudioServer(options: StudioServerOptions): Promise<R
 
   const close = async () => {
     if (debounceTimer) clearTimeout(debounceTimer);
-    for (const w of watchers) w.close();
+    for (const w of watchers.values()) w.close();
+    watchers.clear();
     for (const client of sseClients) {
       try {
         client.end();

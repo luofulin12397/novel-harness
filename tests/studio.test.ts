@@ -272,4 +272,52 @@ describe('novel studio', () => {
       await running.close();
     }
   });
+
+  it('supports multi-book shelf listing, non-overwriting creation, and isolated book switching', async () => {
+    const shelfDir = await fs.mkdtemp(path.join(os.tmpdir(), 'novel-shelf-'));
+    await fs.cp(path.resolve('examples/demo-book'), path.join(shelfDir, 'demo-a'), { recursive: true });
+    const running = await startStudioServer({ booksDir: shelfDir, port: 0, host: '127.0.0.1' });
+    try {
+      const list1 = await (await fetch(`${running.url}/api/books`)).json() as { mode: string; books: Array<{ dirName: string; title: string }> };
+      expect(list1.mode).toBe('shelf');
+      expect(list1.books.map(b => b.dirName)).toEqual(['demo-a']);
+
+      // Create a second book safely without overwriting demo-a
+      const dupRes = await fetch(`${running.url}/api/books`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Novel-Studio': '1' },
+        body: JSON.stringify({ title: 'Duplicate', dirName: 'demo-a' }),
+      });
+      expect(dupRes.status).toBe(409);
+
+      const createRes = await fetch(`${running.url}/api/books`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Novel-Studio': '1' },
+        body: JSON.stringify({ title: '长夜将明', dirName: 'long-night' }),
+      });
+      expect(createRes.status).toBe(201);
+
+      const list2 = await (await fetch(`${running.url}/api/books`)).json() as { books: Array<{ dirName: string }> };
+      expect(list2.books.map(b => b.dirName)).toEqual(['demo-a', 'long-night']);
+
+      // Snapshots are isolated per book and path traversal is rejected
+      const snapA = await (await fetch(`${running.url}/api/snapshot?book=demo-a`)).json() as { workspaceId: string; book: { title: string } };
+      const snapB = await (await fetch(`${running.url}/api/snapshot?book=long-night`)).json() as { workspaceId: string; book: { title: string } };
+      expect(snapA.book.title).toContain('The Brass Bell');
+      expect(snapB.book.title).toBe('长夜将明');
+      expect(snapA.workspaceId).not.toBe(snapB.workspaceId);
+
+      expect((await fetch(`${running.url}/api/snapshot?book=../escape`)).status).toBe(404);
+      // Cross-book workspace header mismatch is rejected with 409
+      const crossWrite = await fetch(`${running.url}/api/notes?book=long-night`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Novel-Studio': '1', 'X-Novel-Workspace': snapA.workspaceId },
+        body: JSON.stringify({ chapterId: 'ch-001', note: 'cross-book' }),
+      });
+      expect(crossWrite.status).toBe(409);
+    } finally {
+      await running.close();
+      await fs.rm(shelfDir, { recursive: true, force: true });
+    }
+  });
 });

@@ -1,3 +1,4 @@
+import { apiUrl } from './book-context';
 import type { StudioChapter } from '../../src/studio/snapshot';
 import type { StudioEditorNote } from '../../src/studio/notes';
 
@@ -130,7 +131,7 @@ export function bindNotes(getChapter:()=>StudioChapter|undefined, getWorkspace:(
       }
       submit.disabled = true;
       try {
-        const result = await fetch('/api/notes', {
+        const result = await fetch(apiUrl('/api/notes'), {
           method:'POST',headers:{'Content-Type':'application/json','X-Novel-Studio':'1','X-Novel-Workspace':workspaceId},
           body: JSON.stringify({chapterId:ch.id,note:note.value,quote:target?.quote ?? '',selection:target?.selection,
             authorize:allow && check.checked}),
