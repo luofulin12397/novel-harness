@@ -10,7 +10,7 @@ import { startStudioServer } from '../dist/studio/server.js';
 import { selectionGrant, writeEditorNotes } from '../dist/studio/notes.js';
 import { prepareHandoff, receiveHandoff } from '../dist/studio/handoff.js';
 import { revisionStatus } from '../dist/domain/edit-permission.js';
-import { TaskConflict } from '../dist/studio/tasks.js';
+import { DraftConflict } from '../dist/studio/drafts.js';
 import { execute, fixture } from './runtime-reconnect.mjs';
 import { evaluateTurn, prompt } from './runtime-probe.mjs';
 
@@ -120,10 +120,10 @@ export async function openPilot({run = execute,check = preflight,edit = false} =
     const request = {chapterId,noteId:selectedId,baselineHash};
     if (edit && !started) {
       const packet = await prepareHandoff(root,request);
-      if (packet.taskId !== handoffId) throw new TaskConflict('批注已变化，请重新选择。');
+      if (packet.taskId !== handoffId) throw new DraftConflict('批注已变化，请重新选择。');
     }
     if (started && (current.noteId !== selectedId || current.handoffId !== handoffId))
-      throw new TaskConflict('已选定其他批注，不能重复派单。');
+      throw new DraftConflict('已选定其他批注，不能重复派单。');
     if (!started) {
       started = true;
       current = {...current,noteId:selectedId,handoffId,state:'checking'};

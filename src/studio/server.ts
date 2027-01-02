@@ -5,7 +5,6 @@ import path from 'node:path';
 import { buildExportDocument } from './export.js';
 import { locateSelection, readEditorNotes, selectionGrant, writeEditorNotes, type StudioEditorNote } from './notes.js';
 import { DraftConflict, listHistory, previewHistory, readDraft, restoreHistory, saveDraft } from './drafts.js';
-import { cancelTask, listTasks, reconcileTask, startTask, TaskConflict } from './tasks.js';
 import { sha256String } from '../storage/hash.js';
 import { editPermission, revisionStatus } from '../domain/edit-permission.js';
 import { withWorkspaceLock } from '../storage/lock.js';
@@ -20,9 +19,6 @@ const studioActions = new Map<string, (root: string, input: unknown) => Promise<
   ['POST /api/review/generate', generateCandidate],
   ['POST /api/review/select', selectCandidate],
   ['POST /api/review/reject', rejectCandidate],
-  ['POST /api/tasks', startTask],
-  ['POST /api/tasks/cancel', cancelTask],
-  ['POST /api/tasks/reconcile', reconcileTask],
   ['POST /api/history/restore', restoreHistory],
 ]);
 
@@ -119,10 +115,6 @@ export async function startStudioServer(options: StudioServerOptions): Promise<R
     ['/studio/', ['index.html', 'text/html']],
     ['/studio/reader.js', ['reader.js', 'text/javascript']],
     ['/studio/reader.css', ['reader.css', 'text/css']],
-    ['/studio/lab/', ['lab/index.html', 'text/html']],
-    ['/studio/lab/lab.css', ['lab/lab.css', 'text/css']],
-    ['/studio/lab/anchor.js', ['lab/anchor.js', 'text/javascript']],
-    ['/studio/lab/editor.js', ['lab/editor.js', 'text/javascript']],
   ] as const);
 
   const server = http.createServer(async (req, res) => {
@@ -184,7 +176,7 @@ export async function startStudioServer(options: StudioServerOptions): Promise<R
               ? schema.extend({handoffId:z.string().regex(/^[a-f0-9]{64}$/)}).parse(body)
               : {...schema.parse(body),handoffId:undefined};
             if (input.taskId !== pilot.binding.taskId || (!pilot.binding.editable && input.noteId !== pilot.binding.noteId))
-              throw new TaskConflict('请核对当前演示任务。');
+              throw new DraftConflict('请核对当前演示任务。');
             sendJson(res,202,await pilot.start(input.noteId,input.handoffId));
           } else sendJson(res,405,{error:'不支持此操作。'});
         } else if (route === 'POST /api/review/handoff') {
@@ -193,8 +185,6 @@ export async function startStudioServer(options: StudioServerOptions): Promise<R
           sendJson(res, 200, await reviewPreview(bookRoot, reqUrl.searchParams.get('chapterId') ?? ''));
         } else if (route === 'GET /api/history') {
           sendJson(res, 200, await listHistory(bookRoot, reqUrl.searchParams.get('chapterId') ?? ''));
-        } else if (route === 'GET /api/tasks') {
-          sendJson(res, 200, await listTasks(bookRoot));
         } else if (route === 'POST /api/history/preview') {
           sendJson(res, 200, await previewHistory(bookRoot, await readJsonBody(req)));
         } else {
@@ -205,7 +195,7 @@ export async function startStudioServer(options: StudioServerOptions): Promise<R
           sendJson(res, 200, result);
         }
       } catch (err) {
-        const conflict = err instanceof DraftConflict || err instanceof TaskConflict;
+        const conflict = err instanceof DraftConflict;
         sendJson(res, conflict ? 409 : 400, { error: (err as Error).message });
       }
       return;

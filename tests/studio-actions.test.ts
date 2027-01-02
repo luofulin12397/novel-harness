@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { randomUUID } from 'node:crypto';
 import { mkdtemp, cp, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -44,25 +43,5 @@ it('guards new Studio actions and preserves the original on history restore', as
   expect((await request('history/restore',choice)).status).toBe(200);
   expect((await request('history/restore',choice)).status).toBe(409);
   expect((await (await request('drafts?chapterId='+chapterId)).json()).text).toBe(a.text);
-  expect(await readFile(join(root,'chapters/ch-001.md'))).toEqual(original);
-});
-
-it('reconnects a lost simulation without resubmitting or generating a candidate', async () => {
-  const original = await readFile(join(root,'chapters/ch-001.md'));
-  const note = await (await request('notes',{chapterId,note:'核对叙述'})).json();
-  const input = { chapterId,noteId:note.id,baselineHash,requestId:randomUUID(),mode:'lost-receipt' };
-  expect((await fetch(studio.url+'/api/tasks',{method:'POST',body:JSON.stringify(input)})).status).toBe(403);
-  const response = await request('tasks',input);
-  expect(response.status).toBe(200);
-  const task = await response.json();
-  expect(task.state).toBe('unknown');
-  await studio.close();
-  studio = await start();
-  expect((await (await request('tasks',input)).json()).taskId).toBe(task.taskId);
-  expect((await request('tasks',{...input,mode:'normal'})).status).toBe(409);
-  expect((await (await request('tasks')).json())).toHaveLength(1);
-  const observed = await (await request('tasks/reconcile',{taskId:task.taskId})).json();
-  expect(['running','completed']).toContain(observed.state);
-  expect(await (await request('revisions?chapterId='+chapterId)).json()).toBeNull();
   expect(await readFile(join(root,'chapters/ch-001.md'))).toEqual(original);
 });

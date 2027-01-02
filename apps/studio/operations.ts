@@ -1,6 +1,5 @@
 import type { StudioChapter, StudioSnapshot } from '../../src/studio/snapshot';
 import type { listHistory, previewHistory, restoreHistory } from '../../src/studio/drafts';
-import type { listTasks } from '../../src/studio/tasks';
 import { openHandoff } from './handoff';
 
 const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -116,11 +115,8 @@ export function openHistory(chapter: StudioChapter, snapshot: StudioSnapshot) {
   void load();
 }
 
-type Task = Awaited<ReturnType<typeof listTasks>>[number];
-const labels = {dispatching:'等待回执',running:'运行中',unknown:'待核对',completed:'已完成',cancelled:'已取消'};
 let timer: number | undefined;
 let active = 0;
-const preferences = new Map<string,{note:string,mode:string}>();
 export function stopTasks() {
   active++;
   clearTimeout(timer);
@@ -219,24 +215,10 @@ export function showTasks(panel: HTMLElement, snapshot: StudioSnapshot, chapter:
     void poll();
     return;
   }
-  const key = snapshot.workspaceId+'/'+chapter.id;
   const notes = snapshot.notes.filter(n=>n.chapterId === chapter.id && n.status === 'open');
-  const note = make('select',''), mode = make('select','');
+  const note = make('select','');
   note.setAttribute('aria-label','选择本章批注');
-  mode.setAttribute('aria-label','模拟场景');
   for (const n of notes) note.add(new Option(n.note,n.id));
-  mode.add(new Option('正常接单','normal'));
-  mode.add(new Option('回执丢失','lost-receipt'));
-  const pref = preferences.get(key);
-  if (pref) {
-    if (notes.some(n=>n.id === pref.note)) note.value = pref.note;
-    mode.value = pref.mode;
-  }
-  const start = make('button','开始模拟'), refresh = make('button','刷新记录');
-  start.id = 'simulate';
-  const feedback = make('div',''), cards = make('div','');
-  feedback.setAttribute('role','status');
-  cards.id = 'taskList';
   const handoff = make('button','手动交接'), hint = make('p','');
   handoff.id = 'handoff';
   handoff.onclick = () => openHandoff(call,chapter,note.value);
@@ -247,82 +229,10 @@ export function showTasks(panel: HTMLElement, snapshot: StudioSnapshot, chapter:
       : handoff.disabled ? '请在原文选段，添加批注并勾选修订授权。'
       : '复制已授权选段与批注，粘贴回复后生成候选。不会自动发送。';
   }
+  note.onchange = updateHandoff;
   panel.append(make('h3','本章修订'));
   if (notes.length) panel.append(note);
-  panel.append(hint,handoff,make('h3','模拟派单'),make('p','仅演练派单和重连，不调用模型。'));
+  panel.append(hint,handoff);
+  if (!notes.length) panel.append(make('p','请先给本章添加一条批注。'));
   updateHandoff();
-  if (notes.length) panel.append(mode,start);
-  else panel.append(make('p','请先给本章添加一条批注。'));
-  panel.append(feedback,make('h3','全书模拟记录'),refresh,cards);
-
-  let rows: Task[] = [], busy = false, ready = false;
-  function controls() {
-    refresh.disabled = busy;
-    start.disabled = busy || !ready || rows.some(t=>t.noteId === note.value && t.chapterId === chapter.id &&
-      !['completed','cancelled'].includes(t.state));
-    cards.inert = busy;
-  }
-  mode.onchange = note.onchange = () => {
-    updateHandoff();
-    preferences.set(key,{note:note.value,mode:mode.value});
-    controls();
-  };
-  function render() {
-    cards.replaceChildren();
-    if (!rows.length) cards.append(make('p','还没有模拟记录。'));
-    for (const task of [...rows].reverse()) {
-      const card = make('section','');
-      const title = snapshot.chapters.find(c=>c.id === task.chapterId)?.title ?? task.chapterId;
-      const text = snapshot.notes.find(n=>n.id === task.noteId)?.note ?? task.noteId;
-      card.append(make('strong',labels[task.state]),make('small',date(task.updatedAt)),
-        make('p',title+' · '+text),make('div',task.note));
-      const detail = make('details','');
-      detail.append(make('summary','运行信息'),make('small','任务 '+task.taskId),
-        make('small','运行 '+(task.runId ?? '等待确认')),make('small','正文版本 '+task.baselineHash.slice(0,12)));
-      card.append(detail);
-      if (task.state !== 'completed' && task.state !== 'cancelled') {
-        const cancel = task.state === 'running';
-        const action = make('button',cancel ? '取消模拟':'核对状态');
-        action.onclick = () => update(async () => {
-          await call(cancel ? 'tasks/cancel':'tasks/reconcile',{taskId:task.taskId});
-        });
-        card.append(action);
-      }
-      cards.append(card);
-    }
-  }
-  async function update(action?: () => Promise<void>) {
-    if (ticket !== active || busy) return;
-    clearTimeout(timer);
-    busy = true;
-    controls();
-    feedback.textContent = action ? '正在处理…':'';
-    try {
-      if (action) await action();
-      const result = await call<Task[]>('tasks');
-      if (ticket !== active) return;
-      feedback.textContent = '';
-      ready = true;
-      if (!cards.childElementCount || JSON.stringify(rows) !== JSON.stringify(result)) {
-        rows = result;
-        render();
-      }
-      if (rows.some(t=>t.state === 'running' || t.state === 'dispatching')) {
-        timer = window.setTimeout(()=>void update(),1800);
-      }
-    } catch (err) {
-      ready = false;
-      feedback.textContent = message(err)+' 请刷新记录核对。';
-    } finally { busy = false; controls(); }
-  }
-  start.onclick = () => update(async () => {
-    const input = {chapterId:chapter.id,noteId:note.value,baselineHash:chapter.baselineHash,mode:mode.value};
-    const pending = 'novel.pending/'+key+'/'+JSON.stringify(input);
-    const requestId = sessionStorage.getItem(pending) ?? crypto.randomUUID();
-    sessionStorage.setItem(pending,requestId);
-    await call('tasks',{...input,requestId});
-    sessionStorage.removeItem(pending);
-  });
-  refresh.onclick = () => update();
-  void update();
 }
