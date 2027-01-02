@@ -1,0 +1,11 @@
+{
+  "name": "novel-harness-runtime",
+  "dockerComposeFile": "compose.yaml",
+  "service": "novel-runtime",
+  "workspaceFolder": "/workspace/novel-harness",
+  "remoteUser": "novel",
+  "shutdownAction": "none",
+  "overrideCommand": false,
+  "features": {},
+  "customizations": {}
+}

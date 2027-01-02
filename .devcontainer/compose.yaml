@@ -1,0 +1,42 @@
+services:
+  novel-runtime:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        CODEX_VERSION: "0.180.0"
+        HC_VERSION: "0.1.23"
+    container_name: novel-runtime
+    hostname: novel-runtime
+    init: true
+    user: novel
+    working_dir: /workspace/novel-harness
+    command: ["sleep", "infinity"]
+    restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      HOME: /home/novel
+      LANG: C.UTF-8
+      LC_ALL: C.UTF-8
+      TERM: xterm-256color
+      HTTP_PROXY: ${NOVEL_HTTP_PROXY:-}
+      HTTPS_PROXY: ${NOVEL_HTTPS_PROXY:-}
+      NO_PROXY: ${NOVEL_NO_PROXY:-localhost,127.0.0.1,host.docker.internal}
+    volumes:
+      - ..:/workspace/novel-harness
+      - novel-node-modules:/workspace/novel-harness/node_modules
+      - novel-dist:/workspace/novel-harness/dist
+      - novel-codex-home:/home/novel/.codex
+      - novel-gemini-home:/home/novel/.gemini
+      - novel-herdr-config:/home/novel/.config/herdr-core
+      - novel-herdr-state:/home/novel/.local/state/herdr-core
+      - ./templates:/home/novel/.config/herdr-core/templates:ro
+
+volumes:
+  novel-node-modules:
+  novel-dist:
+  novel-codex-home:
+  novel-gemini-home:
+  novel-herdr-config:
+  novel-herdr-state:
