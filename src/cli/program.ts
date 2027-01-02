@@ -50,6 +50,13 @@ export function createProgram(io: CliIo = defaultCliIo): Command {
   registerContextCommand(program, io);
   registerLintCommand(program, io);
   registerStudioCommand(program, io);
+  program.command('mcp').description('Serve one Book Workspace over MCP stdio')
+    .option('--reader-chapter <id>', 'Expose only the staged reader copy of this chapter')
+    .action(async (options: {readerChapter?: string}) => {
+      if (program.getOptionValueSource('book') !== 'cli') throw new Error('mcp requires --book <path>');
+      const { startMcp } = await import('../mcp/server.js');
+      await startMcp(program.opts().book, options.readerChapter);
+    });
 
   return program;
 }
@@ -65,6 +72,6 @@ export async function runCli(
     await program.parseAsync(argv);
     return EXIT_OK;
   } catch (err) {
-    return handleCliError(io, jsonMode, err);
+    return handleCliError(io, jsonMode && program.args[0] !== 'mcp', err);
   }
 }

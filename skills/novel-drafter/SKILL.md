@@ -25,6 +25,14 @@ Apply these positive construction principles in every scene so realism and tensi
 - **Distinct voice & cross-chapter variety**: Keep each recurring character's speech cadence unmistakable and rotate physical beats, props, and staging across consecutive chapters so signature tics do not repeat into mechanical habits.
 - **Show once, tight choreography, earned aftermath**: State each turn once through concrete action or sharp dialogue—let the opponent answer instead of repeating the verdict in inner monologue and narration. Use exact distance, weight, and body movement only when it shifts leverage, and match metaphors to each speaker's own world. Keep hands, door bolts, vehicles, and elapsed clock time physically airtight. Let narrow escapes leave visible physical, financial, or relational aftershocks, and write story codes as plain prose text.
 
+## Read the chapter back as a story
+
+Start from the consequence of the last scene that matters here. A promise, an unfinished gesture or a newly awkward form of address can carry the transition. If the previous summary lacks the necessary detail, request a scoped check against committed prose. In a flashback, carry the reader's question across the cut while respecting what the viewpoint character knew then.
+
+Before handing off, read the opening, the decisive exchange and its aftermath together without consulting the outline. At the most consequential choice, try the easier alternative. If it works just as well for this person, repair the motive or circumstance upstream. Let a later action show what the choice changed. In a quiet chapter that change may be as small as who is now willing to ask for help.
+
+When revising, preserve specific language that belongs to this narrator, including deliberate repetitions and silences. Cut explanations that merely translate a strong image. Do not impose a twist, a joke or a cliffhanger on a scene whose effect depends on restraint. Stay inside the author grant.
+
 ## Write and return
 
 For a new chapter write UTF-8 Markdown to chapters/ch-006.md. Keep any frontmatter separate from the body. Make state changes visible in the prose so an Archivist can cite them. Return the path, chapter ID and digest. The next pass uses `novel context expand-prose --chapter ch-006 --json` on the actual text.

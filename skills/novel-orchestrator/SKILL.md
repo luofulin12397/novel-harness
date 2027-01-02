@@ -23,18 +23,29 @@ The subscription Host Agent writes prose and exercises editorial judgment. The z
 
 ## Chapter loop
 
+For a quality-first run, use the strict 4-step loop below. At the handoff, identify privately what the opening owes the previous chapter and what the reader should be able to feel or infer by the close. Use existing chapterPlan.notes and recentChapters. Keep this expectation out of the Reader Critic's input. If no independent reader is available, disclose that limitation and leave independent review pending.
+
+Before finalizing, compare the reader's unaided account with the intended effect. If the reader can only explain a pivotal choice after hearing the outline, send the earliest missing cue back for a targeted revision. If the reader understands the stakes but suspects a different answer to an open mystery, preserve that uncertainty. Keep the strongest passage the reader identified through the rewrite. Recheck the affected passage in context on the new staged version.
+
+When a reader follows the scene but the ledger overstates a reveal, return the Delta alone to the Archivist. Preserve the exact prose bytes. After restaging, obtain fresh reviews against the new submission ID even if the content hash is unchanged. Revoke the earlier blocker only after checking the corrected operation and its evidence. Tell the author which question was answered, which remains open, and which line supports that distinction.
+
 - **Default 3-step loop**: (1) `novel context build --chapter ch-006 --json` and pass only the approved pack; (2) draft prose or verified candidate, keeping scratchpads private; (3) expand prose, stage Delta, lint, review, approve, and commit. Disclose reduced Critic/Archivist independence in the handoff.
 - **Strict 4-step loop** (recommended for climaxes and key turns): isolate Archivist staging in step 3, then run Consistency and Reader Critics in fresh independent contexts in step 4 without the Drafter scratchpad or Archivist rationale.
 
+For a staged review, obtain `contentHash` and `submissionId` from `novel review reader --chapter ch-006 --json`. Give the Reader Critic the body, these identifiers and reader-visible context only. Require both critics to return the same pair even for clean passes. Set CONTENT_HASH and SUBMISSION_ID from their matched receipts before finalizing. If any pair differs, restart the outdated review. Never substitute fresh identifiers for a previous reading.
+
 ## Publication sequence
+
+For isolated reading, launch `novel mcp --book "$BOOK" --reader-chapter ch-006` as the reader's only book connection. Register findings returned by a read-only reader with the identifiers from that reading. Do not send other critics' conclusions or the planning brief to the reader.
 
 ```bash
 novel context expand-prose --chapter ch-006 --json
 novel stage submit --chapter ch-006 --file "$DELTA" --dependency-digest "$DIGEST" --json
 novel lint --chapter ch-006 --json
-novel review record --chapter ch-006 --dimension reader --severity warning --message "Unclear speaker" --lines 12-14 --json
+novel review record --chapter ch-006 --dimension reader --severity warning --message "Unclear speaker" --lines 12-14 --expected-content-hash "$CONTENT_HASH" --expected-submission-id "$SUBMISSION_ID" --json
 novel review status --chapter ch-006 --json
-novel review finalize --chapter ch-006 --complete consistency,reader,delta --json
+# For a Studio selection, first register both independent receipts per references/revision.md.
+novel review finalize --chapter ch-006 --complete consistency,reader,delta --expected-content-hash "$CONTENT_HASH" --expected-submission-id "$SUBMISSION_ID" --json
 ```
 
 - Every dimension requires explicit completion, even with zero findings. A `blocking` finding forces revise.

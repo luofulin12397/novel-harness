@@ -34,11 +34,14 @@ Read the submitted State Delta at stagingPath. Compare each mutation, Read-Set e
 
 ## Report
 
+For each `pay_off`, match the original setup to the change a reader can establish from this scene. Check the claim's scope, including who knows it and whether an intended action actually happened. If the ledger closes a still-open question, record a blocking `delta` finding with the thread ID, Story Time and an exact current-chapter excerpt. Explain what the excerpt supports and what remains unknown. Leave deliberate suspense in the prose intact. An implicit answer can suffice when the scene settles the original question.
+
+For staged work, capture contentHash and submissionId from `novel review reader --chapter ch-006 --json` before comparing the prose with the staged Delta. Include both IDs with all findings and completion. Restart the audit if either changes.
+
 Use consistency for story contradictions and delta for extraction defects. Cite the affected ID and Story Time in the message. Use unique text or 1-based inclusive LF body lines. Example for a genuine blocker only.
 
 ```bash
-novel review record --chapter ch-006 --dimension delta --severity blocking --message "Receipt recorded as ownership" --quote "$QUOTE" --json
-novel review status --chapter ch-006 --json
+novel review record --chapter ch-006 --dimension delta --severity blocking --message "Receipt recorded as ownership" --quote "$QUOTE" --expected-content-hash "$CONTENT_HASH" --expected-submission-id "$SUBMISSION_ID" --json
 ```
 
 Read back the returned excerpt and ID. Revoke a mistaken or resolved finding only after checking the correction with `novel review revoke --chapter ch-006 --id "$FINDING" --actor "$REVIEWER" --reason "$RATIONALE" --json`. Report audited dimensions even with zero findings. The coordinator runs `novel review finalize --chapter ch-006 --complete consistency,reader,delta --json` after all dimensions are complete. A remaining blocker forces revise. Do not submit an external report, approve or commit.
