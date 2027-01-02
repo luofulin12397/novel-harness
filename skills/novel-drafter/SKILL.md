@@ -33,6 +33,13 @@ Before handing off, read the opening, the decisive exchange and its aftermath to
 
 When revising, preserve specific language that belongs to this narrator, including deliberate repetitions and silences. Cut explanations that merely translate a strong image. Do not impose a twist, a joke or a cliffhanger on a scene whose effect depends on restraint. Stay inside the author grant.
 
+## Unslop pass before handoff
+
+Before writing the final chapter file, run a dedicated cut-and-tighten pass over your draft against the book's `style_guide.md` Anchor Passage:
+- Strip pre-announced contrast formulas ("本想……，出口却……", "心里盘算……，嘴上却……", "不是……，而是……"). Deliver the line or action first; let a brief physical beat or another speaker's reaction reveal the gap.
+- Cut list-style enumeration ("第一……第二……第三……") from dialogue and narration, and break up multi-sentence world-building exposition dumps by folding only immediately needed facts into action.
+- Replace over-stuffed metaphors, generic crowd reactions ("周围倒抽凉气"), system-panel pipes (`｜`), and off-era buzzwords with plain verbs and period-grounded phrasing.
+
 ## Write and return
 
 For a new chapter write UTF-8 Markdown to chapters/ch-006.md. Keep any frontmatter separate from the body. Make state changes visible in the prose so an Archivist can cite them. Return the path, chapter ID and digest. The next pass uses `novel context expand-prose --chapter ch-006 --json` on the actual text.
