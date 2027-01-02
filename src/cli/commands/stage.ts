@@ -3,6 +3,7 @@ import { stageCommit, stageDiscard, stageSubmit } from '../../domain/index.js';
 import { writeSuccess, type CliIo, type GlobalCliOptions } from '../output.js';
 
 interface StageSubmitCliOptions {
+  choice?: string;
   chapter: string;
   file: string;
   dependencyDigest?: string;
@@ -27,6 +28,7 @@ export function registerStageCommand(program: Command, io: CliIo): void {
     .description('Validate and stage an evidence-backed State Delta for a Chapter')
     .requiredOption('--chapter <id>', 'Chapter ID (e.g. ch-001)')
     .option('--dependency-digest <hash>', 'Context Pack dependency digest')
+    .option('--choice <id>', 'Exact Studio selection ID for this revision')
     .requiredOption('--file <delta.json>', 'Path to the State Delta JSON file')
     .action(async (options: StageSubmitCliOptions, cmd: Command) => {
       const globals = cmd.optsWithGlobals<GlobalCliOptions>();
@@ -37,12 +39,14 @@ export function registerStageCommand(program: Command, io: CliIo): void {
         bookRoot,
         chapterId: options.chapter,
         deltaFilePath: options.file,
+        choiceId: options.choice,
         dependencyDigest: options.dependencyDigest,
       });
 
       writeSuccess(io, jsonMode, result, (res) => {
         const lines = [
           `Staged State Delta for ${res.chapterId} -> ${res.stagingPath}`,
+          `Submission: ${res.submission.id}`,
           `Scenes: ${res.sceneCount}, Mutations: ${res.mutationCount}, Read-Set: ${res.readSetCount}`,
         ];
         if (res.warnings.length > 0) {

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { initBookWorkspace, sha256File, acquireWorkspaceLock } from '../src/index.js';
 import { invoke, signOff } from './review-helper.js';
+import { reviewPreview, selectCandidate } from '../src/studio/review.js';
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -57,6 +58,84 @@ async function setup() {
   expect((await cli(...commit)).code).toBe(0);
   return { root, file, hash, cli, submit, ep, lock };
 }
+it('binds a Studio choice to one submission and its committed receipt', async () => {
+  const { root, cli, file, ep, lock, submit } = await setup();
+  const { data } = await lock();
+  await fs.writeFile(data.candidatePath, revised);
+  await ep('verify', '--replacements', edit);
+  const preview = () => reviewPreview(root, id);
+  const select = async () => selectCandidate(root, (await preview()).candidate!.version);
+  const first = await select();
+  const send = (choice: string) => cli(...stage, '--file', root + '/delta.json', '--choice', choice);
+  expect((await submit()).code).toBe(4);
+  expect((await send('wrong')).code).toBe(4);
+  await fs.writeFile(data.candidatePath, text);
+  expect((await send(first.id)).code).toBe(4);
+  await fs.writeFile(data.candidatePath, revised);
+  const { reviewChapter } = await import('../src/domain/review.js');
+  await reviewChapter(root,'record',{chapter:id,dimension:'reader',severity:'info',quote:'鲸鱼',message:'保留意象'});
+  expect((await send(first.id)).code).toBe(4);
+  const choice = await select();
+  expect(choice.id).not.toBe(first.id);
+  const auditFailure = vi.spyOn(fs,'appendFile').mockRejectedValueOnce(new Error('audit unavailable'));
+  try {
+    expect((await send(choice.id)).code).not.toBe(0);
+    expect(auditFailure).toHaveBeenCalled();
+  } finally { auditFailure.mockRestore(); }
+  expect((await preview()).candidate?.choice?.id).toBe(choice.id);
+  const sent = await send(choice.id);
+  expect(sent.code).toBe(0);
+  expect(sent.data.submission.choiceId).toBe(choice.id);
+  expect((await preview()).submission).toEqual(sent.data.submission);
+  expect((await send(choice.id)).code).toBe(4);
+  expect((await submit()).code).toBe(4);
+  expect(await fs.readFile(file,'utf8')).toBe(text);
+  const copy = (await cli('review','reader','--chapter',id)).data;
+  const ack = (role: string, session: string, hash = copy.contentHash, submission = copy.submissionId, round?: string) =>
+    cli('review','acknowledge','--chapter',id,'--role',role,'--session-id',session,
+      '--expected-content-hash',hash,'--expected-submission-id',submission,...(round ? ['--round',round] : []));
+  const finalize = (...args: string[]) => cli('review','finalize','--chapter',id,'--complete','consistency,reader,delta',...args);
+  expect((await finalize()).data.error.code).toBe('REVIEW_RECEIPTS_REQUIRED');
+  expect((await ack('reader',' ')).code).toBe(4);
+  expect((await ack('reader','reader-run',copy.contentHash,'old')).data.error.code).toBe('REVIEW_VERSION_CONFLICT');
+  expect((await ack('reader','reader-run','wrong')).data.error.code).toBe('REVIEW_VERSION_CONFLICT');
+  const reader = await ack('reader','reader-run');
+  expect(reader.code).toBe(0);
+  expect((await preview()).evidence.missingRoles).toEqual(['consistency']);
+  expect(JSON.stringify(await preview())).not.toContain('reader-run');
+  expect((await ack('consistency',' reader-run ')).code).toBe(4);
+  expect((await finalize()).code).toBe(4);
+  expect((await ack('consistency','other-run')).code).toBe(0);
+  const style = root + '/style_guide.md';
+  const saved = await fs.readFile(style);
+  try {
+    await fs.appendFile(style,'改变叙事人称');
+    const drifted = await preview();
+    expect(drifted.evidence.missingRoles).toBeNull();
+    expect(drifted.candidate?.submissionId).toBeFalsy();
+    expect((await finalize()).data.error.code).toBe('CONTEXT_DRIFT');
+  } finally {
+    await fs.writeFile(style,saved);
+  }
+  expect((await finalize('--round','2')).code).toBe(4);
+  expect(await ack('reader','reader-run')).toEqual(reader);
+  expect((await cli('review','record','--chapter',id,'--round','2','--dimension','reader',
+    '--severity','info','--quote','鲸鱼','--message','第二轮保留意象')).code).toBe(0);
+  expect((await preview()).evidence.missingRoles).toEqual(['reader','consistency']);
+  expect((await ack('reader','reader-run')).data.error.code).toBe('INVALID_ROUND');
+  expect((await ack('reader','reader-run',undefined,undefined,'1')).code).toBe(4);
+  expect((await ack('reader','reader-next',undefined,undefined,'2')).code).toBe(0);
+  expect((await ack('consistency','other-next',undefined,undefined,'2')).code).toBe(0);
+  await signOff(root,id);
+  expect((await ack('reader','reader-next',undefined,undefined,'2')).code).toBe(0);
+  expect((await preview()).evidence.missingRoles).toEqual([]);
+  expect((await cli(...commit)).code).toBe(0);
+  expect((await cli(...commit)).code).toBe(4);
+  expect(await fs.readFile(file,'utf8')).toBe(revised);
+  expect((await preview()).lastCommit).toMatchObject({submission:sent.data.submission});
+  await fs.appendFile(file,'未经提交');
+  expect((await preview()).lastCommit).toBeNull();
+});
 it('rejects post-edit authorization, swapped originals and a second lock', async () => {
   const { file, lock, submit, ep } = await setup();
   await fs.writeFile(file, revised);
@@ -210,7 +289,7 @@ it('restores the chapter, grant and candidate on late commit failure and permits
   const unlink = fs.unlink;
   let injected = false;
   const spy = vi.spyOn(fs, 'unlink').mockImplementation(async (file) => {
-    if (String(file).endsWith('/ch-001.delta.json')) {
+    if (path.basename(String(file)) === 'ch-001.delta.json') {
       injected = true;
       throw Error('late commit failure');
     }

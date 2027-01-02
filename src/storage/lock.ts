@@ -1,7 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
-import path from 'node:path';
 import { EXIT_SYSTEM_ERROR, NovelError } from '../errors.js';
 import { resolveWithinBookRoot } from './path-guard.js';
 
@@ -21,6 +20,7 @@ interface LockPayload {
   token: string;
   pid: number;
   hostname: string;
+  pidScope?: string;
   acquiredAt: string;
 }
 
@@ -32,11 +32,46 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function isLockStale(lockPath: string, staleMs: number): Promise<boolean> {
+// 同名容器未必共享 PID 空间。无法确认当前命名空间时，保留旧锁等待人工核对。
+async function localPidScope(): Promise<string | undefined> {
+  if (process.platform !== 'linux') return process.platform;
   try {
-    const stat = await fs.stat(lockPath);
-    const ageMs = Date.now() - stat.mtimeMs;
-    return ageMs >= staleMs;
+    const boot = await fs.readFile('/proc/sys/kernel/random/boot_id', 'utf8');
+    const namespace = await fs.readlink('/proc/self/ns/pid');
+    return `linux:${boot.trim()}:${namespace}`;
+  } catch {
+    return undefined;
+  }
+}
+
+async function recoverAbandonedLock(lockPath: string, staleMs: number, pidScope?: string): Promise<boolean> {
+  if (!pidScope) return false;
+  try {
+    if (Date.now() - (await fs.stat(lockPath)).mtimeMs < staleMs) return false;
+    const raw = await fs.readFile(lockPath, 'utf8');
+    const owner = JSON.parse(raw) as LockPayload;
+    if (owner.hostname !== os.hostname() || owner.pidScope !== pidScope ||
+        !Number.isSafeInteger(owner.pid) || owner.pid <= 0 ||
+        typeof owner.token !== 'string' || !/^[a-f0-9]{24}$/.test(owner.token)) return false;
+
+    // 时间只决定何时检查。只有明确得知进程不存在，才允许回收。
+    try {
+      process.kill(owner.pid, 0);
+      return false;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') return false;
+    }
+
+    // 同一代锁只允许一个进程回收。拿到回收权后重读，避免删掉其他进程刚取得的新锁。
+    const guard = `${lockPath}.recover-${owner.token}`;
+    await fs.mkdir(guard);
+    try {
+      if (await fs.readFile(lockPath, 'utf8') !== raw) return false;
+      await fs.unlink(lockPath);
+      return true;
+    } finally {
+      await fs.rmdir(guard);
+    }
   } catch {
     return false;
   }
@@ -59,6 +94,7 @@ export async function acquireWorkspaceLock(
     token,
     pid: process.pid,
     hostname: os.hostname(),
+    pidScope: await localPidScope(),
     acquiredAt: new Date().toISOString(),
   };
   const body = `${JSON.stringify(payload)}\n`;
@@ -103,14 +139,7 @@ export async function acquireWorkspaceLock(
         );
       }
 
-      if (await isLockStale(lockPath, staleMs)) {
-        try {
-          await fs.unlink(lockPath);
-          continue;
-        } catch {
-          // Another process may have already removed or replaced it; retry.
-        }
-      }
+      if (await recoverAbandonedLock(lockPath, staleMs, payload.pidScope)) continue;
 
       if (Date.now() >= deadline) {
         throw new NovelError(

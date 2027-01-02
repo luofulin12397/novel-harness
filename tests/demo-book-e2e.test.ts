@@ -692,6 +692,6 @@ describe('Demo Book End-to-End CLI Verification (examples/demo-book)', () => {
       expect(finalStatusData.gates['ch-004']?.status).toBe('stale');
       expect(finalStatusData.gates['ch-003']?.status).toBe('approved');
     },
-    30000,
+    process.platform === 'win32' ? 120000 : 30000,
   );
 });

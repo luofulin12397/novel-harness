@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -122,21 +123,59 @@ describe('workspace lock', () => {
     expect(result).toBe('acquired');
   });
 
-  it('recovers from stale lock files', async () => {
+  it('does not evict a live writer even after the stale threshold', async () => {
     const root = await makeTempDir();
-    const lockPath = path.join(root, '.novel', '.lock');
-    await fs.mkdir(path.dirname(lockPath), { recursive: true });
-    await fs.writeFile(lockPath, '{"token":"stale"}\n', 'utf8');
+    const owner = await acquireWorkspaceLock(root);
+    const past = new Date(Date.now() - 60_000);
+    await fs.utimes(owner.lockPath, past, past);
+    try {
+      await expect(acquireWorkspaceLock(root, { timeoutMs: 0 })).rejects.toMatchObject({ code: 'LOCK_TIMEOUT' });
+      expect(JSON.parse(await fs.readFile(owner.lockPath, 'utf8')).token).toBe(owner.token);
+    } finally {
+      await owner.release();
+    }
+  });
+
+  it('keeps foreign, incomplete and unidentifiable locks intact', async () => {
+    const root = await makeTempDir();
+    const { lockPath } = await acquireWorkspaceLock(root);
+    const data = JSON.parse(await fs.readFile(lockPath, 'utf8'));
+    const child = spawnSync(process.execPath, ['-e', '']);
+    expect(child.status).toBe(0);
+    for (const raw of [
+      '', '{"token":"stale"}\n',
+      JSON.stringify({ ...data, pid: child.pid, hostname: 'other-' + os.hostname() }),
+      JSON.stringify({ ...data, pid: child.pid, pidScope: 'different-namespace' }),
+    ]) {
+      await fs.writeFile(lockPath, raw);
+      await expect(acquireWorkspaceLock(root, { staleMs: 0, timeoutMs: 0 })).rejects.toMatchObject({ code: 'LOCK_TIMEOUT' });
+      expect(await fs.readFile(lockPath, 'utf8')).toBe(raw);
+    }
+  });
+
+  it('recovers from stale lock files only once when the local owner has exited', async () => {
+    const root = await makeTempDir();
+    const former = await acquireWorkspaceLock(root);
+    const { lockPath } = former;
+    const data = JSON.parse(await fs.readFile(lockPath, 'utf8'));
+    const child = spawnSync(process.execPath, ['-e', '']);
+    expect(child.status).toBe(0);
+    await fs.writeFile(lockPath, JSON.stringify({ ...data, pid: child.pid }));
 
     const past = new Date(Date.now() - 60_000);
     await fs.utimes(lockPath, past, past);
 
-    const value = await withWorkspaceLock(
-      root,
-      async () => 'recovered',
-      { staleMs: 1000, timeoutMs: 500 },
-    );
-    expect(value).toBe('recovered');
+    const contenders = await Promise.allSettled(Array.from({ length: 5 }, () =>
+      acquireWorkspaceLock(root, { staleMs: 1000, timeoutMs: 200, retryIntervalMs: 10 })));
+    const owners = contenders.filter(r => r.status === 'fulfilled');
+    expect(owners).toHaveLength(1);
+    for (const r of contenders) {
+      if (r.status === 'rejected') expect(r.reason.code).toBe('LOCK_TIMEOUT');
+    }
+    await former.release();
+    expect(JSON.parse(await fs.readFile(lockPath, 'utf8')).token).toBe(owners[0]!.value.token);
+    await owners[0]!.value.release();
+    expect(await withWorkspaceLock(root, async () => 'recovered')).toBe('recovered');
   });
 });
 

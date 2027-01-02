@@ -54,7 +54,9 @@ export const GateRecordSchema = z.object({
     reason: z.string().optional(),
     approvedAt: z.string().optional(),
   }).optional(),
-  submission: z.object({ id: z.string(), deltaHash: z.string(), dependencyDigest: z.string() }).optional(),
+  submission: z.object({
+    id: z.string(), deltaHash: z.string(), dependencyDigest: z.string(), choiceId: z.string().uuid().optional(),
+  }).optional(),
   failedReviews: z.array(z.string()).optional(),
   approval: z
     .object({

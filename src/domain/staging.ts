@@ -1,6 +1,7 @@
 import { validateEvents, recordPublication } from './prewrite-state.js';
 import { CommitTransaction } from '../storage/transaction.js';
 import { publishChapter } from './edit-permission.js';
+import { matchChoice } from './review-choice.js';
 import { randomUUID } from 'node:crypto';
 import {
   block,
@@ -121,6 +122,7 @@ export function getStagingDeltaRelPath(chapterId: string): string {
 }
 
 export interface StageSubmitOptions {
+  choiceId?: string;
   bookRoot: string;
   chapterId: string;
   deltaFilePath: string;
@@ -129,6 +131,7 @@ export interface StageSubmitOptions {
 }
 
 export interface StageSubmitResult {
+  submission: NonNullable<GateRecord['submission']>;
   staged: true;
   chapterId: string;
   stagingPath: string;
@@ -212,15 +215,17 @@ export async function stageSubmit(options: StageSubmitOptions): Promise<StageSub
     const now = new Date().toISOString();
     await requireContinuation(bookRoot, chapterId);
     const serialized = JSON.stringify(stagedDelta, null, 2) + '\n';
-    const submission = { id: randomUUID(), deltaHash: sha256String(serialized), dependencyDigest };
 
     const gatesPath = resolveWithinBookRoot(bookRoot, WORKSPACE_PATHS.gates);
     const gatesLedger = await readJsonFile(gatesPath, GatesLedgerSchema);
     const existing = gatesLedger.gates[chapterId];
+    const choiceId = await matchChoice(bookRoot,chapterId,options.choiceId,snapshot,existing,
+      gatesLedger.baselines?.[chapterId]?.permissionHash,stagingAbsPath);
+    const submission = { id: randomUUID(), deltaHash: sha256String(serialized), dependencyDigest,
+      ...(choiceId ? {choiceId} : {}) };
 
     if (chapterId.startsWith('prewrite:') || (existing && existing.targetType !== 'chapter'))
       block('GATE_TARGET_CONFLICT', 'Chapter ID already belongs to another gate');
-    await atomicWriteFile(stagingAbsPath, serialized);
     const updatedGate: GateRecord = {
       targetId: chapterId,
       targetType: 'chapter',
@@ -243,31 +248,42 @@ export async function stageSubmit(options: StageSubmitOptions): Promise<StageSub
         [chapterId]: updatedGate,
       },
     });
-    await atomicWriteJson(gatesPath, nextGates);
-
     const auditPath = resolveWithinBookRoot(bookRoot, WORKSPACE_PATHS.audit);
-    await appendJsonl(
-      auditPath,
-      {
-        timestamp: now,
-        actor,
-        action: 'stage.submit',
-        target: chapterId,
-        details: {
-          stagingPath: stagingRelPath,
-          submission,
-          sceneIds: stagedDelta.sceneDeltas.map((s) => s.sceneId),
-          sourceHashes,
+    // 暂存、门禁和审计共同构成回执。避免写入失败后留下无法重试的半份暂存。
+    const tx = new CommitTransaction();
+    await tx.snapshot(stagingAbsPath);
+    await tx.snapshot(gatesPath);
+    await tx.snapshot(auditPath);
+    try {
+      await atomicWriteFile(stagingAbsPath, serialized);
+      await atomicWriteJson(gatesPath, nextGates);
+      await appendJsonl(
+        auditPath,
+        {
+          timestamp: now,
+          actor,
+          action: 'stage.submit',
+          target: chapterId,
+          details: {
+            stagingPath: stagingRelPath,
+            submission,
+            sceneIds: stagedDelta.sceneDeltas.map((s) => s.sceneId),
+            sourceHashes,
+          },
         },
-      },
-      AuditEntrySchema,
-    );
+        AuditEntrySchema,
+      );
+    } catch (error) {
+      await tx.rollback();
+      throw error;
+    }
 
     const mutationCount = stagedDelta.sceneDeltas.reduce((acc, s) => acc + s.mutations.length, 0);
     const readSetCount = stagedDelta.sceneDeltas.reduce((acc, s) => acc + s.readSet.length, 0);
 
     return {
       staged: true,
+      submission,
       chapterId,
       stagingPath: stagingRelPath,
       dependencyDigest,
@@ -724,6 +740,7 @@ export async function stageCommit(options: StageCommitOptions): Promise<StageCom
             reviewId: review.id,
             verdict: review.verdict,
             committedScenes: nextChapterScenes.map((s) => s.sceneId),
+            submission: existingGate?.submission,
             committedDeltaHash,
             status: nextStatus,
             staleImpacted,

@@ -33,6 +33,7 @@ const permissionSchema = z.object({
   permissionId: z.string().uuid(),
   ranges: rangesSchema,
   replacements: replacementsSchema,
+  sourceDraftHash: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   actor: z.string(),
   reason: z.string(),
   createdAt: z.string(),
@@ -135,7 +136,10 @@ export async function publishChapter(
 }
 
 export interface EditOptions {
+  sourceDraftHash?: string;
   chapter: string;
+  permissionId?: string;
+  candidateHash?: string;
   ranges?: unknown;
   replacements?: unknown;
   baselineHash?: string;
@@ -145,12 +149,14 @@ export interface EditOptions {
 }
 export async function editPermission(
   root: string,
-  action: 'lock' | 'verify' | 'narrow' | 'clear',
-  options: EditOptions,
+  action: 'lock' | 'verify' | 'narrow' | 'clear' | 'write',
+  input: EditOptions | (() => Promise<EditOptions>),
 ) {
-  const id = assertSafeId(options.chapter, 'chapterId');
   await assertValidWorkspace(root);
   return withWorkspaceLock(root, async () => {
+    // 来自批注的授权可能在排队时被撤回，必须与建立修订权限共用一次加锁。
+    const options = typeof input === 'function' ? await input() : input;
+    const id = assertSafeId(options.chapter, 'chapterId');
     const gates = at(root, paths.gates);
     const audit = at(root, paths.audit);
     const record = at(root, permissionFile(id));
@@ -206,17 +212,39 @@ export async function editPermission(
           baselineHash: hash,
           permissionId: randomUUID(),
           ranges,
-          replacements: [],
+          replacements: typeof input === 'function' ? options.replacements ?? [] : [],
+          sourceDraftHash: typeof input === 'function' ? options.sourceDraftHash : undefined,
           actor,
           reason,
           createdAt: timestamp,
         });
         const target = at(root, candidateFile(p));
         await tx.snapshot(target);
-        await atomicWriteFile(target, base);
+        // 恢复历史版本时，授权、候选和审计必须一同成功或回滚。
+        const candidate = p.replacements.length ? reconstruct(base, ranges, p.replacements) : base;
+        if (p.replacements.length && sha256String(candidate) !== options.candidateHash)
+          denyEdit('Restored candidate differs from the selected version', 'EDIT_VERSION_CONFLICT');
+        await atomicWriteFile(target, candidate);
       } else {
         if (!current) return required();
         p = current;
+        // 在同一个工作区锁内比较版本并执行写入，避免旧页面或旧会话操作新授权。
+        if (action === 'write' && (!options.permissionId || !options.candidateHash || !options.baselineHash))
+          denyEdit('Expected permission and both hashes', 'EDIT_VERSION_REQUIRED');
+        if ((options.permissionId !== undefined && p.permissionId !== options.permissionId) ||
+            (options.baselineHash !== undefined && p.baselineHash !== options.baselineHash) ||
+            (options.candidateHash !== undefined &&
+              sha256String(await fs.readFile(at(root, candidateFile(p)))) !== options.candidateHash))
+          denyEdit('Revision changed. Reload the candidate.', 'EDIT_VERSION_CONFLICT');
+        if (action === 'write') {
+          if (gate?.submission || await pathExists(stage))
+            denyEdit('Discard staging before writing', 'EDIT_ALREADY_STAGED');
+          const { edit } = await verifyBytes(root, p);
+          const bytes = reconstruct(edit.base, p.ranges, options.replacements);
+          const file = at(root, candidateFile(p));
+          await tx.snapshot(file);
+          await atomicWriteFile(file, bytes);
+        }
         if (action === 'narrow') {
           const base = await readBaseline(root, id, p.baselineHash);
           const ranges = validateRanges(base, options.ranges);
@@ -273,7 +301,7 @@ export async function editPermission(
         ...details,
         action,
         contentHash,
-        verified: action === 'verify',
+        verified: action === 'verify' || action === 'write',
         candidatePath: action === 'clear' ? undefined : target,
         baselinePath: at(root, baselineFile(id, p.baselineHash)),
       };
@@ -299,4 +327,24 @@ export async function editPermission(
       throw error;
     }
   });
+}
+
+export async function revisionStatus(root: string, chapter: string) {
+  const id = assertSafeId(chapter, 'chapterId');
+  const ledger = await readJsonFile(at(root, paths.gates), GatesLedgerSchema);
+  const p = await active(root, id, ledger);
+  if (!p) return null;
+  const base = await readBaseline(root, id, p.baselineHash);
+  const bytes = await fs.readFile(at(root, candidateFile(p)));
+  const valid = reconstruct(base, p.ranges, p.replacements).equals(bytes) &&
+    sha256String(await fs.readFile(at(root, published(id)))) === p.baselineHash;
+  return {
+    chapterId: id, permissionId: p.permissionId, baselineHash: p.baselineHash,
+    sourceDraftHash: p.sourceDraftHash,
+    candidateHash: sha256String(bytes), ranges: p.ranges, valid,
+    baseline: base.toString('utf8'), candidate: bytes.toString('utf8'),
+    changes: p.replacements.map(({ start, end, text }) => ({
+      start, end, before: base.subarray(start, end).toString('utf8'), after: text,
+    })),
+  };
 }

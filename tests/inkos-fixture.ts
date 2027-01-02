@@ -33,7 +33,7 @@ export async function hashes(root: string) {
   for (const name of await fs.readdir(root, { recursive: true })) {
     const file = path.join(root, name);
     if ((await fs.lstat(file)).isFile())
-      files[name] = createHash('sha256')
+      files[name.split(path.sep).join('/')] = createHash('sha256')
         .update(await fs.readFile(file))
         .digest('hex');
   }
