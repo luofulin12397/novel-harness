@@ -38,6 +38,14 @@ window.addEventListener('beforeunload', event => {
   if (dirty) { event.preventDefault(); event.returnValue = true; }
 });
 
+export function isDraftDirty(): boolean {
+  return dirty || (dialog.open && busy);
+}
+
+export function isDraftOpen(): boolean {
+  return dialog.open;
+}
+
 export async function openDraft(ch: StudioChapter, workspaceId: string) {
   if (dialog.open) return;
   const headers = { 'X-Novel-Workspace': workspaceId, 'X-Novel-Studio': '1', 'Content-Type': 'application/json' };

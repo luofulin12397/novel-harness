@@ -24,9 +24,15 @@ summary i:last-child svg{width:13px}
 .menu a{justify-content:start}
 .legacy{color:var(--soft)}
 #error{background:var(--wash);padding:5px 20px;justify-content:center;gap:15px;font-size:13px}
+.appShell{flex:1;min-height:0;display:flex;position:relative}
+#rail{flex:none;width:68px;background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;padding:12px 6px;gap:6px;z-index:5}
+#rail button{width:100%;flex-direction:column;gap:4px;padding:9px 4px;font-size:11px;color:var(--soft);border-radius:8px}
+#rail button[aria-current=page]{color:var(--accent);background:var(--wash);font-weight:600}
+#workspace{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;position:relative}
+.viewPane{flex:1;min-height:0;overflow:auto;background:var(--paper);scrollbar-width:thin;scrollbar-color:var(--line) transparent}
 .layout{flex:1;min-height:0;display:grid;grid-template-columns:clamp(235px,20vw,300px) minmax(0,1fr) clamp(284px,23vw,375px);position:relative}
-nav,aside,main{min-height:0;min-width:0;display:flex;flex-direction:column;background:var(--side)}
-nav{border-right:1px solid var(--line);padding:0 16px}
+#shelf,aside,main{min-height:0;min-width:0;display:flex;flex-direction:column;background:var(--side)}
+#shelf{border-right:1px solid var(--line);padding:0 16px}
 .book{padding:26px 5px 22px;gap:14px}
 .cover{flex:none;width:54px;border-radius:2px 4px 4px 2px;box-shadow:1px 3px 7px #15263833}
 h1{margin:0 0 6px;font: bold 17px/1.3 var(--serif);overflow-wrap:anywhere}
@@ -108,7 +114,7 @@ dialog textarea{display:block;color:var(--ink);resize:none;background:transparen
   .toolbar button{padding:7px}
 }
 body.focus .layout{grid-template-columns:1fr}
-body.focus nav,body.focus aside,body.focus #info,body.focus #catalog{display:none}
+body.focus #rail,body.focus #shelf,body.focus aside,body.focus #info,body.focus #catalog{display:none}
 body.focus article{max-width:885px}
 @media(max-width:1100px){
 .layout{grid-template-columns:245px minmax(0,1fr)}
@@ -118,9 +124,12 @@ aside{display:none;position:absolute;inset:0 0 0 auto;z-index:5;width:min(345px,
 .layout[data-open] #mask{display:block;position:absolute;inset:0;width:100%;background:#10223555;z-index:4;border-radius:0}
 }
 @media(max-width:770px){
+.appShell{flex-direction:column}
+#rail{width:100%;flex-direction:row;justify-content:space-around;padding:4px 8px;border-right:0;border-bottom:1px solid var(--line)}
+#rail button{flex-direction:row;width:auto;padding:6px 12px;font-size:12px}
 .layout{grid-template-columns:minmax(0,1fr)}
-nav{display:none;position:absolute;inset:0 auto 0 0;z-index:5;width:min(310px,88vw)}
-#catalog,.layout[data-open=catalog] nav{display:flex}
+#shelf{display:none;position:absolute;inset:0 auto 0 0;z-index:5;width:min(310px,88vw)}
+#catalog,.layout[data-open=catalog] #shelf{display:flex}
 header{height:54px;padding:0 10px;gap:3px}
 .brand{font-size:17px;gap:6px}.brand svg{width:22px}
 #live,.legacy,#theme span,#focus span,#crumb{display:none}
@@ -202,11 +211,67 @@ article{padding:32px 23px 45px}
 @media(max-width:400px){.toolbar button{padding:4px;font-size:12px}.toolbar i svg{width:14px}}
 #reviewProgress { overflow-wrap: anywhere; border-inline-start: 3px solid currentColor; padding-inline: 1em; margin-block: 1em; }
 
-#bookPicker{max-width:240px;height:30px;padding:0 8px;border:1px solid var(--line);border-radius:7px;background:var(--card);color:var(--ink);font-size:13px}
+#bookPicker{max-width:240px;height:30px;padding:0 8px;border:1px solid var(--line);border-radius:7px;background:var(--bar);color:var(--ink);font-size:13px}
 #newBook{height:30px;padding:0 10px;border:1px solid var(--accent);border-radius:7px;background:transparent;color:var(--accent);font-size:13px;cursor:pointer}
-#newBook:hover{background:var(--accent);color:#fff}
+#newBook:hover{background:var(--accent);color:var(--bar)}
 .newBookFields{display:grid;gap:12px;padding:16px}
 .newBookFields label{display:grid;gap:6px;font-size:13px;color:var(--muted)}
-.newBookFields input{padding:8px 10px;border:1px solid var(--line);border-radius:7px;background:var(--card);color:var(--ink);font-size:14px}
+.newBookFields input{padding:8px 10px;border:1px solid var(--line);border-radius:7px;background:var(--bar);color:var(--ink);font-size:14px}
 .noteActions{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
 .noteActions button{font-size:12px;padding:3px 8px}
+
+/* Overview & Shelf */
+.ovWrap{max-width:1120px;margin:0 auto;padding:28px clamp(16px,3vw,36px) 48px;display:grid;gap:20px}
+.ovSection,.ovCard,.ovBanner,.emptyCard{background:var(--bar);border:1px solid var(--line);border-radius:12px;padding:20px 22px}
+.ovSectionHead,.ovBanner,.bookCardTop,.budgetHead,.partMiniRow{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.ovTitleRow{display:flex;align-items:center;gap:8px}
+.ovTitleRow i{color:var(--accent)}
+.ovTitleRow h2,.ovTitleRow h3{margin:0;font-size:15px;font-weight:600;font-family:inherit;letter-spacing:0}
+.ovBanner h1{font-size:24px;margin:0 0 6px}
+.ovBannerActions{display:flex;gap:8px;flex-wrap:wrap}
+.shelfGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;margin-top:14px}
+.bookCard,.recentCard{display:grid;gap:8px;text-align:left;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--side);justify-content:stretch;align-items:stretch;white-space:normal}
+.bookCard.active{border-color:var(--accent);background:var(--wash)}
+.bookCardMeta{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--soft)}
+.bookCardMeta code{font-family:ui-monospace,monospace;font-size:11px;overflow:hidden;text-overflow:ellipsis}
+.kpiGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.kpiCard{background:var(--bar);border:1px solid var(--line);border-radius:12px;padding:16px 18px;display:grid;gap:6px}
+.kpiCard strong{font:700 22px/1.2 var(--serif);color:var(--ink)}
+.kpiCard span{font-size:12px;color:var(--soft)}
+.ovColumns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.ovCard{display:grid;gap:14px;align-content:start}
+.ovSubHeading{margin:6px 0 0;font-size:12px;font-weight:600;color:var(--soft);letter-spacing:.3px}
+.ovMuted{margin:0;color:var(--soft);font-size:13px}
+.healthPills{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.healthItem{border:1px solid var(--line);border-radius:8px;padding:10px 12px;display:grid;gap:4px;background:var(--side)}
+.healthItem span{font-size:12px;color:var(--soft)}
+.healthItem strong{font-size:18px}
+.healthItem.ok strong{color:var(--ok)}
+.healthItem.warn{border-color:var(--gold);background:var(--wash)}
+.healthItem.warn strong{color:var(--gold)}
+.budgetWrap{display:grid;gap:10px}
+.budgetRow{display:grid;gap:5px;font-size:12px}
+.budgetTrack{height:6px;border-radius:99px;background:var(--line);overflow:hidden}
+.budgetFill{height:100%;border-radius:99px;background:var(--ok)}
+.budgetFill.warn{background:var(--gold)}
+.budgetFill.danger{background:#c15c47}
+.tone-ok{color:var(--ok)}.tone-warn{color:var(--gold)}.tone-danger{color:#c15c47}
+.partMiniList{display:grid;gap:6px}
+.partMiniRow{padding:8px 10px;border-radius:7px;background:var(--side);font-size:13px}
+.actionList{display:grid;gap:6px}
+.actionRow{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--side);text-align:left;white-space:normal}
+.actionRowMain{display:grid;gap:2px;min-width:0;flex:1}
+.actionRowMain strong{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.actionRowMain span{font-size:12px;color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.recentGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px}
+.pill{display:inline-flex;align-items:center;padding:2px 8px;border-radius:99px;font-size:11px;font-weight:600;flex:none}
+.pill.ok{background:var(--wash);color:var(--ok)}
+.pill.warn{background:var(--wash);color:var(--gold)}
+.pill.muted{background:var(--side);color:var(--soft);border:1px solid var(--line)}
+.emptyCard{text-align:center;padding:44px 24px;display:grid;justify-items:center;gap:12px}
+.emptyCard h2{font-size:20px;margin:0}
+.emptyCard p{margin:0;max-width:460px;color:var(--soft)}
+@media(max-width:860px){
+  .ovColumns{grid-template-columns:minmax(0,1fr)}
+  .healthPills{grid-template-columns:minmax(0,1fr)}
+}
