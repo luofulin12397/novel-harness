@@ -3,6 +3,7 @@ import {
   loadCommittedSceneDeltas,
   materializeWorkspaceContinuityState,
 } from '../domain/continuity.js';
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import { revisionStatus } from '../domain/edit-permission.js';
 import { measurePinnedBudget } from '../domain/pinned-budget.js';
@@ -156,6 +157,7 @@ export interface StudioSnapshot {
     title: string;
     author: string;
     targetChapters: number | null;
+    configHash: string;
     raw: Record<string, unknown>;
   };
   stats: {
@@ -373,48 +375,54 @@ export async function buildStudioSnapshot(bookRoot: string): Promise<StudioSnaps
     deltasByChapter.set(d.chapterId, list);
   }
 
-  const chapters: StudioChapter[] = [];
-  for (const chapter of manuscript.chapters) {
-    const { id } = chapter;
-    const baselineHash = sha256String(chapter.prose);
-    const baseline = workspaceStatus?.baselines?.[id];
-    const gateRecord = (allGates[id] ?? allGates[`chapter:${id}`] ?? null) as GateRecord | null;
-    const committed = Boolean(gateRecord?.committedDeltaHash);
-    const activeRevision = await revisionStatus(root, id).catch(() => null);
-    const targetHash = activeRevision?.candidateHash ?? baselineHash;
-    const evidence = await reviewEvidence(root, id, targetHash, gateRecord ?? undefined).catch(() => null);
-    const currentFindings = evidence?.current ?? [];
-    const reviewSummary: StudioChapterReviewSummary = {
-      activeBlockingCount: currentFindings.filter((f) => f.severity === 'blocking').length,
-      activeWarningCount: currentFindings.filter((f) => f.severity === 'warning').length,
-      activeInfoCount: currentFindings.filter((f) => f.severity === 'info').length,
-      staleBlockerCount: evidence?.previousBlockers.length ?? 0,
-      missingRoles: Array.isArray(evidence?.missingRoles) ? evidence.missingRoles : [],
-      candidateUnverified: evidence?.missingRoles === null,
-      hasActiveCandidate: Boolean(activeRevision),
-      findings: currentFindings.map((f) => ({
-        id: f.id,
-        dimension: f.dimension,
-        severity: f.severity,
-        message: f.message,
-        startLine: f.startLine,
-        endLine: f.endLine,
-      })),
-    };
-    chapters.push({
-      ...chapter,
-      baselineHash,
-      canAuthorize: !!allGates[id]?.committedDeltaHash && baseline?.hash === baselineHash && !baseline.permissionHash,
-      committed,
-      targetWords: targetWordRange,
-      summary: summariesJson?.chapters?.[id] ?? null,
-      gate: gateRecord,
-      review: await readJsonOptional(at(`.novel/reviews/${id}.json`)),
-      reviewSummary,
-      submitCount: submitCounts.get(id) ?? 0,
-      deltas: deltasByChapter.get(id) ?? [],
-    });
-  }
+  const chapters: StudioChapter[] = await Promise.all(
+    manuscript.chapters.map(async (chapter) => {
+      const { id } = chapter;
+      const baselineHash = sha256String(chapter.prose);
+      const baseline = workspaceStatus?.baselines?.[id];
+      const gateRecord = (allGates[id] ?? allGates[`chapter:${id}`] ?? null) as GateRecord | null;
+      const committed = Boolean(gateRecord?.committedDeltaHash);
+      const [activeRevision, reviewRaw] = await Promise.all([
+        revisionStatus(root, id).catch(() => null),
+        readJsonOptional(at(`.novel/reviews/${id}.json`)),
+      ]);
+      const targetHash = activeRevision?.candidateHash ?? baselineHash;
+      const evidence = reviewRaw || gateRecord?.submission?.choiceId
+        ? await reviewEvidence(root, id, targetHash, gateRecord ?? undefined).catch(() => null)
+        : null;
+      const currentFindings = evidence?.current ?? [];
+      const reviewSummary: StudioChapterReviewSummary = {
+        activeBlockingCount: currentFindings.filter((f) => f.severity === 'blocking').length,
+        activeWarningCount: currentFindings.filter((f) => f.severity === 'warning').length,
+        activeInfoCount: currentFindings.filter((f) => f.severity === 'info').length,
+        staleBlockerCount: evidence?.previousBlockers.length ?? 0,
+        missingRoles: Array.isArray(evidence?.missingRoles) ? evidence.missingRoles : [],
+        candidateUnverified: evidence?.missingRoles === null,
+        hasActiveCandidate: Boolean(activeRevision),
+        findings: currentFindings.map((f) => ({
+          id: f.id,
+          dimension: f.dimension,
+          severity: f.severity,
+          message: f.message,
+          startLine: f.startLine,
+          endLine: f.endLine,
+        })),
+      };
+      return {
+        ...chapter,
+        baselineHash,
+        canAuthorize: !!allGates[id]?.committedDeltaHash && baseline?.hash === baselineHash && !baseline.permissionHash,
+        committed,
+        targetWords: targetWordRange,
+        summary: summariesJson?.chapters?.[id] ?? null,
+        gate: gateRecord,
+        review: reviewRaw,
+        reviewSummary,
+        submitCount: submitCounts.get(id) ?? 0,
+        deltas: deltasByChapter.get(id) ?? [],
+      };
+    }),
+  );
 
   // Load parts
   const partFiles = await listFiles(at('outline/parts'), '.md');
@@ -527,6 +535,9 @@ export async function buildStudioSnapshot(bookRoot: string): Promise<StudioSnaps
   ).length;
   const openNoteCount = notes.filter((n) => n.status === 'open').length;
 
+  const bookYamlBytes = await fs.readFile(at('book.yaml')).catch(() => Buffer.alloc(0));
+  const configHash = sha256String(bookYamlBytes);
+
   return {
     generatedAt: new Date().toISOString(),
     bookRoot: root,
@@ -536,6 +547,7 @@ export async function buildStudioSnapshot(bookRoot: string): Promise<StudioSnaps
       title,
       author: String(bookRaw.author || ''),
       targetChapters: typeof bookRaw.targetChapters === 'number' ? bookRaw.targetChapters : null,
+      configHash,
       raw: bookRaw,
     },
     stats: {

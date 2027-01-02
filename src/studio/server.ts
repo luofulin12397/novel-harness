@@ -15,6 +15,7 @@ import { buildStudioSnapshot } from './snapshot.js';
 import { renderStudioHtml } from './ui.js';
 import { generateCandidate, reviewPreview, selectCandidate, rejectCandidate } from './review.js';
 import { prepareHandoff, receiveHandoff } from './handoff.js';
+import { ConfigImpactConflict, getStudioCapabilities, updateBookConfig } from './config.js';
 
 export interface StudioShelfBook {
   dirName: string;
@@ -331,6 +332,11 @@ export async function startStudioServer(options: StudioServerOptions): Promise<R
       return;
     }
 
+    if (req.method === 'PATCH' && reqUrl.pathname === '/api/book-config' && shelfMode && !reqUrl.searchParams.get('book')?.trim()) {
+      sendJson(res, 400, { error: '多书架模式下修改配置必须明确指定 ?book=<dirName>。' });
+      return;
+    }
+
     let bookRoot: string | null = null;
     try {
       bookRoot = await resolveBookRoot(reqUrl);
@@ -447,6 +453,40 @@ export async function startStudioServer(options: StudioServerOptions): Promise<R
         sendJson(res, 200, { ok: true });
       } catch (err) {
         sendJson(res, 409, { error: (err as Error).message });
+      }
+      return;
+    }
+
+    if (req.method === 'GET' && reqUrl.pathname === '/api/capabilities') {
+      try {
+        sendJson(res, 200, await getStudioCapabilities(bookRoot));
+      } catch (err) {
+        sendJson(res, 500, { error: (err as Error).message });
+      }
+      return;
+    }
+
+    if (req.method === 'PATCH' && reqUrl.pathname === '/api/book-config') {
+      if (shelfMode && !reqUrl.searchParams.get('book')?.trim()) {
+        sendJson(res, 400, { error: '多书架模式下修改配置必须明确指定 ?book=<dirName>。' });
+        return;
+      }
+      if (req.headers['x-novel-studio'] !== '1' || !req.headers['x-novel-workspace']) {
+        sendJson(res, 403, { error: '缺少工作区确认，请刷新工作台。' });
+        return;
+      }
+      try {
+        const result = await updateBookConfig(bookRoot, await readJsonBody(req));
+        broadcastChange();
+        sendJson(res, 200, result);
+      } catch (err) {
+        if (err instanceof ConfigImpactConflict) {
+          sendJson(res, 409, { error: err.message, impactedChapters: err.impactedChapters });
+        } else if (err instanceof DraftConflict) {
+          sendJson(res, 409, { error: err.message });
+        } else {
+          sendJson(res, 400, { error: (err as Error).message });
+        }
       }
       return;
     }

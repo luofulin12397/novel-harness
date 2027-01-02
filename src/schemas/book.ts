@@ -23,6 +23,7 @@ export const BookConfigSchema = z.object({
   schemaVersion: z.literal(1).default(1),
   id: z.string().min(1),
   title: z.string().min(1),
+  author: z.string().optional(),
   profile: z.string().min(1).default('profile/default.yaml'),
   gates: GateConfigSchema.default({}),
   importedFrom: z.literal('inkos').optional(),

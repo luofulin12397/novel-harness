@@ -15,6 +15,7 @@ import { renderOverview } from './views/overview';
 import { createStoryView, type StorySubTab } from './views/story';
 import { createCanonView } from './views/canon';
 import { createReviewCenterView } from './views/review-center';
+import { createSettingsView } from './views/settings';
 
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 
@@ -34,6 +35,7 @@ const readContainer = $('#view-read');
 const storyContainer = $('#view-story');
 const canonContainer = $('#view-canon');
 const reviewContainer = $('#view-review');
+const settingsContainer = $('#view-settings');
 const railButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('#rail button[data-view]'));
 
 interface ShellState {
@@ -105,11 +107,16 @@ const reviewCenterView = createReviewCenterView(reviewContainer, {
   reload: () => load({ source: 'user' }),
 });
 
-function renderAllNonReadViews() {
+const settingsView = createSettingsView(settingsContainer, {
+  reload: () => load({ source: 'user' }),
+});
+
+function renderAllNonReadViews(isSse = false) {
   renderActiveOverview();
   storyView.render(state.snapshot);
   canonView.render(state.snapshot);
   reviewCenterView.render(state.snapshot);
+  settingsView.render(state.snapshot, { isSse });
 }
 
 function resetAllViewsForBookSwitch() {
@@ -117,6 +124,7 @@ function resetAllViewsForBookSwitch() {
   storyView.resetBookState();
   canonView.resetBookState();
   reviewCenterView.resetBookState();
+  settingsView.resetBookState();
 }
 
 function applyView(view: ViewId) {
@@ -128,6 +136,7 @@ function applyView(view: ViewId) {
   storyContainer.hidden = view !== 'story';
   canonContainer.hidden = view !== 'canon';
   reviewContainer.hidden = view !== 'review';
+  settingsContainer.hidden = view !== 'settings';
   for (const btn of railButtons) {
     const active = btn.dataset.view === view;
     if (active) btn.setAttribute('aria-current', 'page');
@@ -147,6 +156,7 @@ export function navigate(
   else if (view === 'story') storyView.render(state.snapshot, { subTab: opts?.subTab });
   else if (view === 'canon') canonView.render(state.snapshot);
   else if (view === 'review') reviewCenterView.render(state.snapshot);
+  else if (view === 'settings') settingsView.render(state.snapshot);
 }
 
 for (const btn of railButtons) {
@@ -200,8 +210,8 @@ function syncHeaderBooks() {
 
 async function switchBook(targetDirName: string): Promise<boolean> {
   if (targetDirName === state.activeBook) return true;
-  if (isDraftDirty()) {
-    if (!confirm('当前有未保存的工作稿，切换书籍将放弃未保存的编辑。确定切换？')) {
+  if (isDraftDirty() || settingsView.isDirty()) {
+    if (!confirm('当前有未保存的工作稿或设置更改，切换书籍将放弃未保存内容。确定切换？')) {
       bookPicker.value = state.activeBook;
       return false;
     }
@@ -320,7 +330,7 @@ async function load(opts: { source: 'init' | 'user' | 'sse' }) {
     }
 
     readView.updateSnapshot(next, { isSse: opts.source === 'sse' });
-    renderAllNonReadViews();
+    renderAllNonReadViews(opts.source === 'sse');
     $('#error').hidden = true;
   } catch {
     if (request !== revision) return;

@@ -1,6 +1,6 @@
-export type ViewId = 'overview' | 'read' | 'story' | 'canon' | 'review';
+export type ViewId = 'overview' | 'read' | 'story' | 'canon' | 'review' | 'settings';
 
-const VALID_VIEWS = new Set<ViewId>(['overview', 'read', 'story', 'canon', 'review']);
+const VALID_VIEWS = new Set<ViewId>(['overview', 'read', 'story', 'canon', 'review', 'settings']);
 
 let activeBook = new URLSearchParams(location.search).get('book')?.trim() ?? '';
 const rawView = new URLSearchParams(location.search).get('view')?.trim() ?? '';
