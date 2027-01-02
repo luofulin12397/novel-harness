@@ -8,6 +8,7 @@ import { measurePinnedBudget } from '../domain/pinned-budget.js';
 import { getWorkspaceStatus } from '../domain/status.js';
 import { ContextBudgetConfigSchema } from '../schemas/index.js';
 import { parseMarkdownWithFrontmatter } from '../storage/markdown.js';
+import { sha256String } from '../storage/hash.js';
 import { resolveWithinBookRoot } from '../storage/path-guard.js';
 import { loadGenreProfile } from '../storage/workspace.js';
 import type { CommittedSceneDelta, EpistemicFact, StateMutation } from '../schemas/index.js';
@@ -25,6 +26,8 @@ export interface StudioChapter {
   wordCount: number;
   targetWords: [number, number] | null;
   prose: string;
+  baselineHash: string;
+  canAuthorize: boolean;
   summary: string | null;
   outline: {
     frontmatter: Record<string, unknown>;
@@ -122,8 +125,10 @@ export interface StudioForeshadowThread {
 }
 
 export interface StudioSnapshot {
+  pilot?: { taskId: string; noteId: string; chapterId: string; editable?: boolean };
   generatedAt: string;
   bookRoot: string;
+  workspaceId: string;
   book: {
     id: string;
     title: string;
@@ -349,8 +354,12 @@ export async function buildStudioSnapshot(bookRoot: string): Promise<StudioSnaps
   const chapters: StudioChapter[] = [];
   for (const chapter of manuscript.chapters) {
     const { id } = chapter;
+    const baselineHash = sha256String(chapter.prose);
+    const baseline = workspaceStatus?.baselines?.[id];
     chapters.push({
       ...chapter,
+      baselineHash,
+      canAuthorize: !!allGates[id]?.committedDeltaHash && baseline?.hash === baselineHash && !baseline.permissionHash,
       targetWords: targetWordRange,
       summary: summariesJson?.chapters?.[id] ?? null,
       gate: allGates[id] ?? allGates[`chapter:${id}`] ?? null,
@@ -474,6 +483,7 @@ export async function buildStudioSnapshot(bookRoot: string): Promise<StudioSnaps
   return {
     generatedAt: new Date().toISOString(),
     bookRoot: root,
+    workspaceId: sha256String(root),
     book: {
       id,
       title,

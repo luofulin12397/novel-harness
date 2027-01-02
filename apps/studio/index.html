@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Novel Studio · 阅读工作台</title>
+<link rel="stylesheet" href="./reader.css">
+<script type="module" src="./reader.ts"></script>
+</head>
+<body>
+<header>
+  <div class="brand"><svg width="29" height="30" viewBox="0 0 30 30" aria-hidden="true"><path fill="currentColor" d="M1 5l12 5v17L1 22zm16 5 12-5v17l-12 5z"/><path fill="#b49357" d="M15 0l2 4-2 4-2-4z"/></svg>Novel Studio</div>
+  <span id="live" role="status">正在连接</span>
+  <div class="spacer"></div>
+  <button id="theme" title="切换夜航主题"></button>
+  <details id="exports"><summary><i data-icon="export"></i>导出<i data-icon="down"></i></summary>
+    <div class="menu"><a href="/api/export?format=md" download>全书原稿 · Markdown</a><a href="/api/export?format=txt" download>全书原稿 · TXT</a></div>
+  </details>
+  <a class="legacy" href="/">旧版工作台<i data-icon="arrow"></i></a>
+</header>
+<div id="error" role="alert" hidden><span></span><button id="retry">重新加载</button></div>
+<div class="layout">
+  <nav id="shelf" aria-label="章节目录">
+    <div class="book">
+      <svg viewBox="0 0 64 90" class="cover" aria-hidden="true">
+       <defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#142b47"/><stop offset=".65" stop-color="#478188"/><stop offset="1" stop-color="#102943"/></linearGradient></defs>
+       <rect width="64" height="90" fill="url(#sky)"/><circle cx="42" cy="25" r="12" fill="#eed398"/>
+       <path d="M0 46L19 32l13 11 22-9 10 6v18H0" fill="#325766"/><path d="M0 54L23 40l10 9 19-7 12 4v12H0" fill="#182f48"/>
+       <path d="M0 54h64M8 59h12m13 0h26m-30 5h23m-45 3h9m16 5h24M8 80h50" stroke="#a3c9bd" opacity=".63"/>
+       <path d="M40 52H25L5 90h54z" fill="#102535"/><path d="M27 55h10m-12 6h15m-18 7h21m-24 8h29m-35 9h40" stroke="#bf925c" stroke-width="1.5"/>
+       <path d="M11 47v14m8-19v14m34-8v16m-7-18v10" stroke="#0c2237" stroke-width="2"/>
+       <path d="M4 0v90" stroke="#fff" opacity=".2"/>
+      </svg>
+      <div><h1 id="book">正在打开书稿</h1><small id="stats"></small></div>
+    </div>
+    <label class="search"><i data-icon="search"></i><input type="search" id="query" placeholder="搜索章节或正文" aria-label="搜索章节或正文"></label>
+    <div class="heading">章节目录<span id="count"></span></div>
+    <div id="chapters"></div>
+    <div class="shelfEnd"><span id="bookProgress"></span><div class="spacer"></div><a href="/studio/lab/" target="_blank" rel="noopener" title="在独立样本中验证编辑，不修改本书">编辑实验<i data-icon="arrow"></i></a></div>
+  </nav>
+  <main>
+    <div class="toolbar">
+      <button id="catalog" title="章节目录" aria-label="章节目录"><i data-icon="list"></i></button>
+      <span id="crumb"></span><div class="spacer"></div>
+      <button id="edit" class="primary" disabled>写工作稿</button>
+      <button id="annotate" disabled>批注</button>
+      <button id="versions" title="版本历史与恢复" disabled>历史</button>
+      <button id="review" title="核对候选与工作稿" disabled>审阅</button>
+      <button id="smaller" aria-label="缩小字号">A−</button><button id="larger" aria-label="放大字号">A+</button>
+      <button id="focus"><i data-icon="focus"></i><span>专注阅读</span></button>
+      <button id="info" aria-label="本章资料"><i data-icon="panel"></i></button>
+    </div>
+    <div id="paper" tabindex="0" aria-label="章节正文">
+      <article><div class="kicker" id="number"></div><h2 id="title"></h2>
+      <div id="meta"></div><div id="prose"></div>
+      <div id="end">◆</div></article>
+    </div>
+    <footer><button id="prev"><i data-icon="left"></i>上一章</button><progress max="100" value="0" aria-label="本章阅读进度"></progress><small id="percent"></small><button id="next">下一章<i data-icon="right"></i></button></footer>
+  </main>
+  <aside id="panel">
+    <div class="tabs"><button id="outline">本章资料</button><button id="notes">批注</button><button id="tasks">任务</button></div>
+    <section id="details"></section>
+  </aside>
+  <button id="mask" aria-label="收起侧栏"></button>
+</div>
+<dialog id="handoffDialog" aria-labelledby="handoffTitle">
+  <div class="dialogHead"><div><small>手动交接 · 不自动发送</small><h2 id="handoffTitle"></h2></div>
+    <button id="closeHandoff">返回任务</button></div>
+  <div id="handoffBody">
+    <label for="handoffPrompt">1　复制交接单，交给你信任的智能体</label>
+    <textarea id="handoffPrompt" readonly spellcheck="false"></textarea>
+    <button id="copyHandoff">复制交接单</button>
+    <label for="handoffReply">2　粘贴智能体返回的 JSON</label>
+    <textarea id="handoffReply" spellcheck="false" placeholder="包含 taskId 和 text 的完整回复"></textarea>
+    <div id="handoffPreview" hidden>
+      <strong>原文选段</strong><pre id="handoffBefore"></pre>
+      <strong>拟替换为</strong><pre id="handoffAfter"></pre>
+    </div>
+  </div>
+  <div class="dialogFoot"><span id="handoffStatus" role="status"></span>
+    <button id="importHandoff" class="primary" disabled>生成候选</button></div>
+</dialog>
+<dialog id="reviewDialog" aria-labelledby="reviewTitle">
+  <div class="dialogHead"><div><small id="reviewKind">候选审阅</small><h2 id="reviewTitle"></h2></div>
+    <button id="keepReview">保留并返回</button></div>
+  <section id="reviewBody"></section>
+  <div class="dialogFoot">
+    <span id="reviewStatus" role="status"></span>
+    <button id="reloadReview">重新读取</button>
+    <button id="rejectReview" hidden>拒绝候选</button>
+    <button id="acceptReview" class="primary" hidden>接受送审</button>
+  </div>
+</dialog>
+<dialog id="historyDialog" aria-labelledby="historyTitle">
+  <div class="dialogHead"><div><small>版本历史</small><h2 id="historyTitle"></h2></div>
+    <button id="historyClose">返回阅读</button></div>
+  <div class="historyGrid">
+    <section id="versionsList" aria-label="历史版本"></section>
+    <section class="preview">
+      <div id="historyHint" role="status"></div>
+      <div id="diffPanes" hidden>
+        <section><h3 id="beforeLabel"></h3><pre id="beforeText"></pre></section>
+        <section><h3 id="afterLabel"></h3><pre id="afterText"></pre></section>
+      </div>
+      <div id="impact"></div>
+    </section>
+  </div>
+  <div class="dialogFoot"><span id="historyStatus" role="status"></span>
+    <button id="historyReload">重新读取</button>
+    <button id="restore" class="primary" disabled>恢复工作稿</button>
+  </div>
+</dialog>
+<dialog id="editor" aria-labelledby="draftTitle">
+  <div class="dialogHead"><div><small>独立工作稿 · 不改动原稿</small><h2 id="draftTitle"></h2></div>
+    <button id="exitDraft">返回阅读</button></div>
+  <div id="draftPanes">
+    <label>我的工作稿<textarea id="draftText" spellcheck="false" aria-label="我的工作稿"></textarea></label>
+    <label id="comparison" hidden><span id="compareTitle">本章原稿</span><textarea readonly id="otherText"></textarea></label>
+  </div>
+  <div class="dialogFoot">
+    <span id="draftStatus" role="status"></span>
+    <button id="compare">对照原稿</button>
+    <button id="downloadDraft">导出工作稿</button>
+    <button id="restartDraft" hidden>从当前正文续写</button>
+    <button id="saveDraft" class="primary">保存工作稿</button>
+  </div>
+</dialog>
+<dialog id="noteDialog" aria-labelledby="noteTitle">
+  <form id="noteForm">
+    <div class="dialogHead"><h2 id="noteTitle">添加批注</h2><button type="button" id="cancelNote">取消</button></div>
+    <blockquote id="excerpt"></blockquote>
+    <textarea id="noteText" placeholder="写下你的修改意见…" aria-label="批注内容" required></textarea>
+    <label id="permission"><input id="authorize" type="checkbox"> 授权智能体仅修订以上选段，生成候选稿</label>
+    <small id="noteHint"></small>
+    <div class="dialogFoot"><span id="noteStatus" role="status"></span><button type="submit" id="saveNote" class="primary">保存批注</button></div>
+  </form>
+</dialog>
+</body></html>

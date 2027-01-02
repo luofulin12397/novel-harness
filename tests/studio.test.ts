@@ -1,12 +1,15 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { runInNewContext, Script } from 'node:vm';
+import { renderStudioHtml } from '../src/studio/ui.js';
+import { sha256String } from '../src/storage/index.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { materializeWorkspaceContinuityState } from '../src/domain/continuity.js';
 import { getWorkspaceStatus } from '../src/domain/status.js';
 import type { ChapterOutline, CommittedSceneDelta, StateMutation } from '../src/schemas/index.js';
 import { parseMarkdownWithFrontmatter } from '../src/storage/markdown.js';
-import { writeEditorNotes } from '../src/studio/notes.js';
+import { readEditorNotes, writeEditorNotes } from '../src/studio/notes.js';
 import { countProseWords } from '../src/domain/lint.js';
 import { getBuiltinGenreProfile } from '../src/domain/profiles.js';
 import { buildStudioSnapshot } from '../src/studio/snapshot.js';
@@ -129,6 +132,93 @@ describe('novel studio', () => {
     expect(JSON.parse(await fs.readFile(gateFile, 'utf8'))).toEqual(ledger);
     expect(await materializeWorkspaceContinuityState(sampleBook)).toEqual(facts);
     expect((await getWorkspaceStatus(sampleBook)).gates).toEqual(gates);
+  });
+
+  it('maps the second occurrence and multiline DOM offsets back to exact Markdown bytes', () => {
+    const script = renderStudioHtml().split('<script>')[1]!.split('</script>')[0]!;
+    new Script(script);
+    const prose = '# 标题\r\n\r\n重复\r\n\r\n重复🐋\r\n中段';
+    const ch = { prose, baselineHash: sha256String(prose) };
+    const view = runInNewContext(script.slice(script.indexOf('function esc('), script.indexOf('function gateBadge('))
+      + '\n;({renderProse, selectedSource})', { TextEncoder });
+    const html: string = view.renderProse(prose);
+    const offsets = Array.from(html.matchAll(/data-source="(\d+)"/g), m => Number(m[1]));
+    expect(offsets).toHaveLength(2);
+    const node = { nodeType: 3, data: '重复🐋\n中段', parentElement: { dataset: { source: offsets[1] } } };
+    const result = view.selectedSource(ch, {
+      startContainer: node, endContainer: node, startOffset: 0, endOffset: node.data.length,
+    });
+    expect(result.quote).toBe('重复🐋\r\n中段');
+    expect(result.selection).toEqual({ baselineHash: ch.baselineHash,
+      start: Buffer.byteLength(prose.slice(0, prose.lastIndexOf('重复'))), end: Buffer.byteLength(prose) });
+  });
+
+  it('saves only a versioned working copy and rejects stale windows and foreign requests', async () => {
+    const studio = await startStudioServer({ bookRoot: sampleBook, host: '127.0.0.1', port: 0 });
+    try {
+      const chapterId = 'ch-001';
+      const original = await fs.readFile(path.join(sampleBook, 'chapters/ch-001.md'), 'utf8');
+      const snapshot = await (await fetch(studio.url+'/api/snapshot')).json();
+      const url = studio.url+'/api/drafts';
+      const read = () => fetch(url+'?chapterId='+chapterId).then(r => r.json());
+      const headers = { 'X-Novel-Studio': '1', 'X-Novel-Workspace': snapshot.workspaceId };
+      const body = { chapterId, baselineHash: sha256String(original), previousDraftHash: null, text: original+'续写🐋' };
+      const save = (h: Record<string,string>) => fetch(url,{method:'POST',headers:h,body:JSON.stringify(body)});
+      expect((await save({})).status).toBe(403);
+      expect((await save({...headers,Origin:'https://example.com'})).status).toBe(403);
+      expect((await save({...headers,'X-Novel-Workspace':'wrong'})).status).toBe(409);
+      expect(await read()).toBeNull();
+      expect((await save(headers)).status).toBe(200);
+      expect((await save(headers)).status).toBe(409);
+      expect((await read()).text).toBe(body.text);
+      expect(await fs.readFile(path.join(sampleBook, 'chapters/ch-001.md'),'utf8')).toBe(original);
+      await expect((await fetch(studio.url+'/api/export?format=md')).text()).resolves.not.toContain('续写🐋');
+    } finally { await studio.close(); }
+  });
+
+  it('anchors ordinary notes to the original without granting permission', async () => {
+    const studio = await startStudioServer({ bookRoot: sampleBook, host: '127.0.0.1', port: 0 });
+    try {
+      const chapterId = 'ch-001';
+      const raw = '重复🐋\r\n重复🐋';
+      await fs.writeFile(path.join(sampleBook,'chapters/ch-001.md'),raw);
+      const selection = { baselineHash: sha256String(raw), start: 12, end: 22 };
+      const add = () => fetch(studio.url+'/api/notes', {method:'POST',
+        body:JSON.stringify({chapterId,quote:'重复🐋',note:'第二句',selection})});
+      const saved = await (await add()).json();
+      expect(saved.selection).toEqual(selection);
+      expect(saved.grant).toBeUndefined();
+      await fs.appendFile(path.join(sampleBook,'chapters/ch-001.md'),'外部更新');
+      expect((await add()).status).toBe(400);
+      expect(await readEditorNotes(sampleBook)).toHaveLength(1);
+    } finally { await studio.close(); }
+  });
+
+  it('keeps concurrent note changes from two Studio servers on the same book', async () => {
+    const start = () => startStudioServer({ bookRoot: sampleBook, port: 0, host: '127.0.0.1' });
+    const [a, b] = await Promise.all([start(), start()]);
+    const add = (url: string, note: string) => fetch(url + '/api/notes', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chapterId: 'ch-001', note }),
+    });
+    try {
+      const responses = await Promise.all([add(a.url, '核对时间'), add(b.url, '补充伏笔')]);
+      expect(responses.map(r => r.status)).toEqual([201, 201]);
+      const [first, second] = await Promise.all(responses.map(r => r.json()));
+      expect((await readEditorNotes(sampleBook)).map(n => n.id).sort()).toEqual([first.id, second.id].sort());
+
+      const edits = await Promise.all([
+        fetch(a.url + '/api/notes/' + first.id, { method: 'PATCH', body: JSON.stringify({ status: 'resolved' }) }),
+        fetch(b.url + '/api/notes/' + second.id, { method: 'DELETE' }),
+        add(b.url, '检查衔接'),
+      ]);
+      expect(edits.map(r => r.status)).toEqual([200, 200, 201]);
+      const added = await edits[2]!.json();
+      expect(await readEditorNotes(sampleBook)).toEqual([added, { ...first, status: 'resolved' }]);
+    } finally {
+      await Promise.all([a.close(), b.close()]);
+    }
   });
 
   it('serves HTML UI, JSON snapshot, export, and editor notes CRUD over HTTP', async () => {

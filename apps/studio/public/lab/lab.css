@@ -1,0 +1,22 @@
+* { box-sizing: border-box }
+    body { margin: 0; background: #f3f1ea; color: #1b2d41; font: 15px/1.65 system-ui, sans-serif }
+    main { margin: 0 auto; padding: 36px 30px; max-width: 1220px }
+    header { border-bottom: 1px solid #ccd1d2; padding-bottom: 18px }
+    small { color: #536575; letter-spacing: .06em }
+    h1 { margin: 6px 0; font: 600 36px/1.25 "Noto Serif SC", SimSun, serif }
+    p { margin: 8px 0; color: #536575 }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin: 22px 0 }
+    button { padding: 8px 13px; border: 1px solid #99a4ac; background: #fcfaf4; color: #1b2d41; font: inherit; border-radius: 4px; cursor: pointer }
+    button.primary { background: #233e57; color: #fff; border-color: #233e57 }
+    button:disabled { cursor: default; opacity: .45 }
+    .layout { display: grid; grid-template-columns: 1fr 1fr; gap: 20px }
+    section { min-width: 0 }
+    h2 { font-size: 16px; margin: 0 0 8px }
+    textarea, article { display: block; width: 100%; height: 400px; padding: 22px; border: 1px solid #c4cbd0; border-radius: 4px; background: #fffdf7; color: inherit; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere }
+    textarea { resize: vertical; font: 16px/1.8 Consolas, SimSun, monospace }
+    article { font: 19px/1.9 "Noto Serif SC", SimSun, serif }
+    article h3 { margin: 0; font-size: 24px }
+    .details { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 20px }
+    .details section { border-top: 1px solid #ccd1d2; padding-top: 12px }
+    output { display: block; font: 14px/1.6 Consolas, SimSun, monospace; white-space: pre-wrap; overflow-wrap: anywhere }
+    @media(max-width: 720px) { .layout, .details { grid-template-columns: 1fr } main { padding: 22px 16px } }

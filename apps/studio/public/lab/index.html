@@ -1,0 +1,35 @@
+﻿<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>原稿编辑实验</title>
+  <link rel="stylesheet" href="./lab.css">
+</head>
+<body>
+<main>
+  <header>
+    <small>NOVEL STUDIO / 编辑器实验</small>
+    <h1>原稿编辑实验</h1>
+    <p>独立合成样本。修改从原始 UTF-8 字节拼接，阅读仅呈现可视文本。刷新恢复样本。</p>
+  </header>
+  <div class="toolbar">
+    <button id="reset">恢复样本</button>
+    <button id="long">加载长章</button>
+    <button id="second" class="primary">选择第二处重复句</button>
+    <button id="mark">记录选区批注</button>
+    <button id="undo">撤销</button><button id="redo">重做</button>
+  </div>
+  <div class="layout">
+    <section><h2>Markdown 源文</h2><textarea aria-label="Markdown 源文" spellcheck="false"></textarea></section>
+    <section><h2>阅读视图</h2><article aria-label="阅读视图"></article></section>
+  </div>
+  <div class="details">
+    <section><h2>原稿字节与选区</h2><output id="bytes"></output></section>
+    <section><h2>批注与最近操作</h2><output id="note"></output><output id="status" role="status"></output></section>
+  </div>
+</main>
+<script src="./anchor.js"></script>
+<script src="./editor.js"></script>
+</body>
+</html>

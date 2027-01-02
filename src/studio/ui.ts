@@ -309,7 +309,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible {
 }
 .prose-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; font-size: 12.5px; color: var(--ink-secondary); font-variant-numeric: tabular-nums; }
 .prose-body { font-family: var(--serif); font-size: var(--prose-size); line-height: 1.92; color: var(--ink); }
-.prose-body p { margin: 0 0 1.05em; }
+.prose-body p { margin: 0 0 1.05em; white-space: pre-wrap; }
 .prose-body.indented p { text-indent: 2em; }
 .prose-body strong { font-weight: 700; }
 .prose-body code { font-family: var(--mono); font-size: 0.85em; background: var(--rail); padding: 1px 5px; border-radius: 4px; }
@@ -371,6 +371,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible {
   resize: vertical;
 }
 .note-quote-preview {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   padding: 6px 9px;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -531,6 +533,12 @@ button:focus-visible, input:focus-visible, textarea:focus-visible {
   .reader-layout { grid-template-columns: 1fr; }
   .chapter-list-pane { display: none; }
 }
+.revision { margin: 16px 0; padding: 16px; border: 1px solid var(--line); border-radius: 10px; font: 14px/1.7 system-ui; }
+.revision:empty { display:none }
+.revision pre { white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; padding:8px 12px; margin:6px 0 }
+.revision .old { background:#fff0ec; color:#832e20 }
+.revision .new { background:#e4f6eb; color:#175032 }
+.revision summary { cursor:pointer }
 </style>
 </head>
 <body>
@@ -606,6 +614,7 @@ const state = {
   graphMode: 'planned', // 'canon' | 'planned'
   timelineIdx: null,
   selectedQuote: '',
+  selection: null,
   rulesTab: 'premise',
   castTab: 'graph',
   outlineTab: 'events',
@@ -685,16 +694,45 @@ function renderMarkdown(md) {
 }
 
 function renderProse(md) {
-  const withoutHeading = md
+  const body = md
     .replace(/^---[\\s\\S]*?---\\r?\\n?/, '')
-    .replace(/^#\\s+.*\\r?\\n?/, '')
-    .trim();
-  return withoutHeading
-    .split(/\\r?\\n\\s*\\r?\\n/)
-    .map(p => p.trim())
-    .filter(Boolean)
-    .map(p => '<p>' + formatInlineMd(p.replace(/\\r?\\n/g, '<br/>')) + '</p>')
-    .join('\\n');
+    .replace(/^#\\s+.*\\r?\\n?/, '');
+  let cursor = md.length - body.length;
+  return body.split(/\\r?\\n\\s*\\r?\\n/).map(p => p.trim()).filter(Boolean).map(p => {
+    // 每段可见文字标记其在原始 Markdown 中的起点，重复句子也能定位。
+    const start = md.indexOf(p, cursor);
+    cursor = start + p.length;
+    const token = (text, offset, tag = 'span') => text
+      ? '<' + tag + ' data-source="' + (start + offset) + '">' + esc(text) + '</' + tag + '>' : '';
+    let html = '', pos = 0;
+    for (const m of p.matchAll(/\\*\\*([^*]+)\\*\\*|\\*([^*]+)\\*|\\x60([^\\x60]+)\\x60/g)) {
+      html += token(p.slice(pos, m.index), pos);
+      html += token(m[1] || m[2] || m[3], m.index + (m[1] ? 2 : 1), m[1] ? 'strong' : m[2] ? 'em' : 'code');
+      pos = m.index + m[0].length;
+    }
+    return '<p>' + html + token(p.slice(pos), pos) + '</p>';
+  }).join('\\n');
+}
+
+function selectedSource(ch, range) {
+  // HTML 解析时会把 CRLF 合并成 LF。只在当前文本节点内换算偏移。
+  function sourceOffset(node, offset) {
+    if (node.nodeType !== 3 || node.parentElement?.dataset.source == null) return null;
+    const start = Number(node.parentElement.dataset.source);
+    let end = start + offset;
+    for (let i = start; i < end; i++) {
+      if (ch.prose[i] === '\\r' && ch.prose[i + 1] === '\\n') end++;
+    }
+    return ch.prose.slice(start, end).replace(/\\r\\n?/g, '\\n') === node.data.slice(0, offset) ? end : null;
+  }
+  const a = sourceOffset(range.startContainer, range.startOffset);
+  const b = sourceOffset(range.endContainer, range.endOffset);
+  if (a == null || b == null || a >= b) return null;
+  const quote = ch.prose.slice(a, b);
+  if (!quote.trim() || quote.length > 300) return null;
+  const encoder = new TextEncoder();
+  const start = encoder.encode(ch.prose.slice(0, a)).length;
+  return { quote, selection: { baselineHash: ch.baselineHash, start, end: start + encoder.encode(quote).length } };
 }
 
 function gateBadge(status) {
@@ -773,6 +811,10 @@ function renderReadView() {
   }
   const idx = chapters.findIndex(c => c.id === state.chapterId);
   const ch = chapters[idx];
+  if (state.selection && (state.selection.baselineHash !== ch.baselineHash || state.selectionChapter !== ch.id)) {
+    state.selectedQuote = '';
+    state.selection = null;
+  }
   const prevCh = idx > 0 ? chapters[idx - 1] : null;
   const nextCh = idx < chapters.length - 1 ? chapters[idx + 1] : null;
 
@@ -835,11 +877,12 @@ function renderReadView() {
         <div class="note-form">
           \${state.selectedQuote ? \`
             <div class="note-quote-preview">
-              <span>“\${esc(state.selectedQuote.slice(0, 90))}\${state.selectedQuote.length > 90 ? '…' : ''}”</span>
+              <span>“\${esc(state.selectedQuote)}”</span>
               <button class="tool-btn" id="clearQuoteBtn" style="padding:1px 6px;">×</button>
             </div>
           \` : ''}
           <textarea class="note-textarea" id="noteInput" placeholder="输入修改意见或观感（存入 .novel/studio-notes.json，供 4 窗口读取）…"></textarea>
+          \${state.selectedQuote ? '<label><input type="checkbox" id="grantQuote"> 授权智能体仅修订所选原文，生成候选稿</label>' : ''}
           <button class="tool-btn primary" id="addNoteBtn" type="button" style="justify-content:center;">保存批注到本章</button>
         </div>
         \${chNotes.map(n => \`
@@ -852,6 +895,7 @@ function renderReadView() {
               </div>
             </div>
             \${n.quote ? '<div class="quote-box" style="margin:4px 0 6px;font-size:11.5px;">“' + esc(n.quote) + '”</div>' : ''}
+            \${n.grant ? '<span class="badge badge-blue">已附选区授权</span>' : ''}
             <div class="scene-item-body" style="color:var(--ink);">\${esc(n.note)}</div>
           </div>
         \`).join('')}
@@ -946,6 +990,7 @@ function renderReadView() {
                 \${ch.outline?.frontmatter?.eventIds ? '<span>事件：' + esc((ch.outline.frontmatter.eventIds || []).join(', ')) + '</span>' : ''}
               </div>
             </header>
+            <section class="revision" id="revision" aria-live="polite"></section>
             <div class="prose-body \${state.indented ? 'indented' : ''}" id="proseBody" style="--prose-size:\${state.fontSize}px">
               \${renderProse(ch.prose)}
             </div>
@@ -1467,8 +1512,41 @@ function render() {
   bindEvents();
 }
 
+async function showRevision(panel, chapterId) {
+  try {
+    const res = await fetch('/api/revisions?chapterId=' + encodeURIComponent(chapterId));
+    const rev = await res.json();
+    if (!res.ok) throw new Error(rev.error);
+    if (!rev || !panel.isConnected) return;
+    const { permissionId, candidateHash, baselineHash } = rev;
+    const changes = rev.valid ? rev.changes.map(change =>
+      '<small>UTF-8 字节 [' + change.start + ', ' + change.end + ')</small>' +
+      '<pre class="old">− ' + esc(change.before) + '</pre><pre class="new">+ ' + esc(change.after) + '</pre>'
+    ).join('') : '';
+    panel.innerHTML = '<strong>局部修订 · ' +
+      (rev.valid ? (changes ? '范围校验通过，尚未提交' : '等待候选稿') : '校验失败，请核对正文和授权范围') +
+      '</strong>' + changes + '<details><summary>对照完整原文与候选稿</summary>' +
+      '<pre class="old">' + esc(rev.baseline) + '</pre><pre class="new">' + esc(rev.candidate) +
+      '</pre></details><p>保留候选后，仍需由协调者暂存、审稿、批准并提交。正式正文不变。</p>' +
+      '<button type="button" class="tool-btn">拒绝并清除候选</button>';
+    panel.querySelector('button').onclick = async () => {
+      if (!confirm('拒绝此修订将清除候选稿和暂存内容，并可能撤销已有批准。确认继续？')) return;
+      try {
+        const result = await fetch('/api/revisions/reject', {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Novel-Studio': '1' },
+          body: JSON.stringify({ chapterId, permissionId, baselineHash, candidateHash }),
+        });
+        if (!result.ok) throw new Error((await result.json()).error);
+        await loadSnapshot();
+      } catch (err) { alert(err.message); }
+    };
+  } catch (err) { panel.textContent = '无法读取修订：' + err.message; }
+}
+
 function bindEvents() {
   const stage = document.getElementById('mainStage');
+  const panel = stage.querySelector('#revision');
+  if (panel) showRevision(panel, state.chapterId);
   stage.querySelectorAll('[data-ch]').forEach(el => {
     el.addEventListener('click', () => {
       state.chapterId = el.dataset.ch;
@@ -1506,13 +1584,24 @@ function bindEvents() {
   const proseBody = document.getElementById('proseBody');
   if (proseBody) {
     proseBody.addEventListener('mouseup', () => {
-      const sel = window.getSelection()?.toString().trim() || '';
-      if (sel.length >= 2 && sel.length <= 300 && sel !== state.selectedQuote) {
-        state.selectedQuote = sel;
+      const sel = window.getSelection();
+      if (!sel?.rangeCount || sel.isCollapsed) return;
+      const range = sel.getRangeAt(0);
+      const ch = state.snapshot.chapters.find(c => c.id === state.chapterId);
+      const captured = proseBody.contains(range.commonAncestorContainer) && selectedSource(ch, range);
+      if (captured) {
+        state.selectedQuote = captured.quote;
+        state.selection = captured.selection;
+        state.selectionChapter = ch.id;
         if (!state.inspectorOpen) state.inspectorOpen = true;
         render();
         const input = document.getElementById('noteInput');
         if (input) input.focus();
+      } else {
+        state.selectedQuote = '';
+        state.selection = null;
+        render();
+        alert('请选择正文中不超过 300 个字符的完整片段。');
       }
     });
   }
@@ -1527,34 +1616,36 @@ function bindEvents() {
       if (!note) return;
       addNoteBtn.disabled = true;
       try {
-        await fetch('/api/notes', {
+        const authorize = !!document.getElementById('grantQuote')?.checked;
+        const result = await fetch('/api/notes', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ chapterId: state.chapterId, quote: state.selectedQuote, note }),
+          headers: { 'Content-Type': 'application/json', 'X-Novel-Studio': '1' },
+          body: JSON.stringify({ chapterId: state.chapterId, quote: state.selectedQuote, note, authorize,
+            selection: authorize ? state.selection : undefined }),
         });
+        if (!result.ok) throw new Error((await result.json()).error);
         state.selectedQuote = '';
         await loadSnapshot();
+      } catch (err) {
+        alert(err.message);
       } finally {
         addNoteBtn.disabled = false;
       }
     });
   }
 
-  stage.querySelectorAll('[data-toggle-note]').forEach(el => {
+  stage.querySelectorAll('[data-toggle-note], [data-del-note]').forEach(el => {
     el.addEventListener('click', async () => {
-      await fetch('/api/notes/' + encodeURIComponent(el.dataset.toggleNote), {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: el.dataset.nextStatus }),
-      });
-      await loadSnapshot();
-    });
-  });
-
-  stage.querySelectorAll('[data-del-note]').forEach(el => {
-    el.addEventListener('click', async () => {
-      await fetch('/api/notes/' + encodeURIComponent(el.dataset.delNote), { method: 'DELETE' });
-      await loadSnapshot();
+      const { toggleNote, delNote, nextStatus } = el.dataset;
+      try {
+        const result = await fetch('/api/notes/' + encodeURIComponent(toggleNote || delNote), toggleNote ? {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: nextStatus }),
+        } : { method: 'DELETE' });
+        if (!result.ok) throw new Error((await result.json()).error);
+        await loadSnapshot();
+      } catch (err) { alert(err.message); }
     });
   });
 

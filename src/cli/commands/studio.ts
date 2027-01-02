@@ -20,6 +20,7 @@ export function registerStudioCommand(program: Command, io: CliIo): void {
 
       const running = await startStudioServer({ bookRoot, port, host });
       io.stdout(`Novel Studio running at ${running.url}\n`);
+      io.stdout(`Reading workspace: ${running.url}/studio/\n`);
       io.stdout(`Watching book workspace: ${bookRoot}\n`);
       io.stdout('Press Ctrl+C to stop.\n');
 
